@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Put a bookmark2 command on the PATH, and optionally say where your data lives.
 #
-# Usage: script/install [--data FILE] [--app-dir DIR]
+# Usage: script/install [--data FILE] [--app-dir DIR | --dest DIR]
 #
 # Writes ~/.local/bin/bookmark2, a two-line wrapper (no symlink) that execs
 # bin/bookmark2 from this checkout, so edits here take effect without
@@ -12,7 +12,8 @@
 #   --data FILE     the database the app and the command use
 #                   (default without a config: ~/.local/share/bookmark2/data.rec)
 #   --app-dir DIR   where script/build_app installs Bookmark2.app on macOS
-#                   (default: ~/Applications/My_Apps)
+#                   (default: ~/Applications/My_Apps/Tools)
+#   --dest DIR      the same as --app-dir
 #
 # Options:
 #   -h, --help   short help
@@ -30,7 +31,7 @@ while [ "$#" -ne 0 ]; do
     -h|--help) sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 0 ;;
     help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
     --data) data="${2:?--data needs a FILE}"; shift ;;
-    --app-dir) app_dir="${2:?--app-dir needs a DIR}"; shift ;;
+    --app-dir|--dest) app_dir="${2:?$1 needs a DIR}"; shift ;;
     *) echo "install: unknown argument $1" >&2; sed -n '2,4s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift

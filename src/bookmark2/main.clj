@@ -130,7 +130,7 @@ WHERE THE DATA LIVES
   Default Data File... picks the default. script/install --data FILE sets it
   too. The config is a plain EDN map:
 
-    {:data \"~/notes/links.rec\" :app-dir \"~/Applications/My_Apps\"}
+    {:data \"~/notes/links.rec\" :app-dir \"~/Applications/My_Apps/Tools\"}
 
   The window adds its settings there too: :theme, :font-size, :animations
   (false turns motion off) and :keys, the keys changed from the defaults.

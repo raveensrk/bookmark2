@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Bookmark2 as a standalone app with the JDK's own jar and jpackage.
 #
-# Usage: script/build_app [--no-install]
+# Usage: script/build_app [--no-install] [--dest DIR]
 #
 #   1. AOT-compile the app into target/classes
 #   2. jar it with a manifest whose Class-Path names Clojure and FlatLaf
@@ -10,24 +10,31 @@
 #
 # Options:
 #   --no-install   build into target/dist only
+#   --dest DIR     install into DIR/Bookmark2.app (overrides the app folder below)
 #   -h, --help     short help
 #   help           this text
 #
-# The app folder: BOOKMARK2_APP_DIR, else :app-dir in
+# The app folder: --dest DIR, else BOOKMARK2_APP_DIR, else :app-dir in
 # ~/.config/bookmark2/config.edn (script/install --app-dir writes it), else
-# ~/Applications/My_Apps.
+# ~/Applications/Tools.
 #
 # Files: writes target/ (gitignored) and <app folder>/Bookmark2.app.
 # It never touches the Dock.
 # Exit codes: 0 built, 1 a build step failed, 2 bad call.
 set -euo pipefail
 
-case "${1:-}" in
-  -h|--help) sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 0 ;;
-  help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-  --no-install|"") ;;
-  *) echo "build_app: unknown argument $1" >&2; sed -n '2,4s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
-esac
+no_install=""
+dest=""
+while [ "$#" -ne 0 ]; do
+  case "$1" in
+    -h|--help) sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    --no-install) no_install=1 ;;
+    --dest) dest="${2:?--dest needs a DIR}"; shift ;;
+    *) echo "build_app: unknown argument $1" >&2; sed -n '2,4s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target="$repo/target"
@@ -73,18 +80,18 @@ jpackage --type app-image \
   --add-modules java.base,java.desktop,java.net.http,java.logging,java.management,java.naming,java.sql,jdk.unsupported \
   "${mac[@]}"
 
-if [[ "${1:-}" == --no-install || "$(uname -s)" != Darwin ]]; then
+if [[ -n "$no_install" || "$(uname -s)" != Darwin ]]; then
   echo "4/4 skipped install: $target/dist"
   exit 0
 fi
 
 echo "4/4 install"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/bookmark2/config.edn"
-app_dir="${BOOKMARK2_APP_DIR:-}"
+app_dir="${dest:-${BOOKMARK2_APP_DIR:-}}"
 if [[ -z "$app_dir" && -f "$config" ]]; then
   app_dir="$(sed -n 's/.*:app-dir *"\([^"]*\)".*/\1/p' "$config" | head -1)"
 fi
-app_dir="${app_dir:-$HOME/Applications/My_Apps}"
+app_dir="${app_dir:-$HOME/Applications/Tools}"
 app_dir="${app_dir/#\~/$HOME}"
 app="$app_dir/$name.app"
 mkdir -p "$app_dir"

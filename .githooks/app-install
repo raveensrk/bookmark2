@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# app-install: keep Bookmark2.app current in ~/Applications/My_Apps on macOS.
+# app-install: keep Bookmark2.app current in ~/Applications/My_Apps/Tools on macOS.
 # Run by .githooks/pre-commit, post-commit, post-merge and post-rewrite.
 #
 #   pre-commit on the default branch, the staged diff touches an app's paths?
@@ -26,9 +26,11 @@
 #   .githooks/app-install wait BUNDLE   the waiter (started by the above)
 #   .githooks/app-install -h | --help | help
 # Skip once: BOOKMARK2_NO_INSTALL=1 git commit ...
-# Env: MY_APPS_DIR overrides the install folder and staging, for tests only.
+# Env: APP_INSTALL_DIR installs into that folder instead of ~/Applications/My_Apps/Tools
+#   (INSTALL_DIR below); staging stays where it is.
+#   MY_APPS_DIR overrides the install folder and staging, for tests only.
 # Files: .git/bookmark2-install/ (log, last-seen, built.*, the build's export), the
-#   staging folder above, ~/Applications/My_Apps. Logs are JSON lines in
+#   staging folder above, the install folder (~/Applications/My_Apps/Tools). Logs are JSON lines in
 #   .git/bookmark2-install/log, the build's own output too.
 # Exit: precommit 1 when a build fails, which refuses the commit; 0 otherwise.
 #   The hook path exits 0 always: git ignores it.
@@ -48,6 +50,8 @@ APPS=(
 build_app() { script/build_app --no-install; }
 built_path() { echo "$PWD/target/dist/Bookmark2.app"; }
 announce() { :; }
+
+INSTALL_DIR="$HOME/Applications/My_Apps/Tools"
 
 # ---- Nothing below this line is specific to this repo. ----
 
@@ -75,7 +79,7 @@ repo=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 state="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/$STATE_NAME"
 mkdir -p "$state"
 
-my_apps="${MY_APPS_DIR:-$HOME/Applications/My_Apps}"
+my_apps="${MY_APPS_DIR:-${APP_INSTALL_DIR:-$INSTALL_DIR}}"
 if [ -n "${MY_APPS_DIR:-}" ]; then staging="$MY_APPS_DIR/.staging"; else staging="$HOME/Library/Caches/My_Apps/staging"; fi
 mkdir -p "$my_apps" "$staging"
 

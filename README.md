@@ -88,8 +88,9 @@ line, with nothing named, uses `~/.local/share/bookmark2/data.rec`, and the
 first add creates it.
 
 On macOS, `script/build_app` builds a standalone `Bookmark2.app` that carries
-its own Java runtime and installs it in `~/Applications/My_Apps`
-(`script/install --app-dir DIR` changes the folder).
+its own Java runtime and installs it in `~/Applications/My_Apps/Tools`
+(`script/install --app-dir DIR`, or `--dest DIR`, changes the folder;
+`script/build_app --dest DIR` installs there once)
 
 ## Usage
 
