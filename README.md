@@ -87,10 +87,11 @@ menu opens another file, creates one, or changes the default. The command
 line, with nothing named, uses `~/.local/share/bookmark2/data.rec`, and the
 first add creates it.
 
-On macOS, `script/build_app` builds a standalone `Bookmark2.app` that carries
-its own Java runtime and installs it in `~/Applications/My_Apps/Tools`
-(`script/install --app-dir DIR`, or `--dest DIR`, changes the folder;
-`script/build_app --dest DIR` installs there once)
+On macOS, `script/install` also builds a standalone `Bookmark2.app` that
+carries its own Java runtime and installs it in `~/Applications/My_Apps/Tools`
+(`--app-dir DIR`, or `--dest DIR`, changes the folder; `--no-app` skips the
+app). `script/build_app` rebuilds the app alone; `script/build_app --dest DIR`
+installs there once.
 
 ## Usage
 

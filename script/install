@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Put a bookmark2 command on the PATH, and optionally say where your data lives.
+# Install bookmark2: the command on the PATH and, on macOS, Bookmark2.app.
 #
-# Usage: script/install [--data FILE] [--app-dir DIR | --dest DIR]
+# Usage: script/install [--data FILE] [--app-dir DIR | --dest DIR] [--no-app]
 #
 # Writes ~/.local/bin/bookmark2, a two-line wrapper (no symlink) that execs
 # bin/bookmark2 from this checkout, so edits here take effect without
 # reinstalling. Run it again after moving the checkout.
+#
+# On macOS it then runs script/build_app, which builds Bookmark2.app and
+# installs it in the app folder (default: ~/Applications/My_Apps/Tools).
 #
 # With --data or --app-dir it also writes them into
 # ~/.config/bookmark2/config.edn (other keys there are kept):
@@ -14,24 +17,28 @@
 #   --app-dir DIR   where script/build_app installs Bookmark2.app on macOS
 #                   (default: ~/Applications/My_Apps/Tools)
 #   --dest DIR      the same as --app-dir
+#   --no-app        install the command only, skip the app
 #
 # Options:
 #   -h, --help   short help
 #   help         this text
 #
 # Example: script/install --data ~/notes/links.rec
-# Files: writes ~/.local/bin/bookmark2 and, with an option, the config file.
-# Exit codes: 0 installed, 2 bad call.
+# Files: writes ~/.local/bin/bookmark2, with an option the config file, and
+# on macOS <app folder>/Bookmark2.app.
+# Exit codes: 0 installed, 1 the app build failed, 2 bad call.
 set -euo pipefail
 
 data=""
 app_dir=""
+no_app=""
 while [ "$#" -ne 0 ]; do
   case "$1" in
     -h|--help) sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 0 ;;
     help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
     --data) data="${2:?--data needs a FILE}"; shift ;;
     --app-dir|--dest) app_dir="${2:?$1 needs a DIR}"; shift ;;
+    --no-app) no_app=1 ;;
     *) echo "install: unknown argument $1" >&2; sed -n '2,4s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift
@@ -60,4 +67,9 @@ if [[ -n "$data$app_dir" ]]; then
                 (seq \"$app_dir\") (assoc :app-dir \"$app_dir\"))]
       (spit f (str (pr-str new) \"\\n\"))
       (println \"wrote\" f new))")
+fi
+
+# the app last: build_app reads :app-dir from the config written above
+if [[ -z "$no_app" && "$(uname -s)" == Darwin ]]; then
+  "$repo/script/build_app"
 fi

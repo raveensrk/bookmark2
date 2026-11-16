@@ -18,7 +18,7 @@ that file. Nobody's personal data lives in this repo; only
 - [`src/bookmark2/anim.clj`](src/bookmark2/anim.clj) - motion on FlatLaf's Animator: glides, the theme cross-fade, fading pop-ups, the spinner. Off with `:animations false`.
 - [`src/bookmark2/main.clj`](src/bookmark2/main.clj) - the command line (`add`, `list`, `read`). The options table drives the help.
 - [`src/bookmark2/web.clj`](src/bookmark2/web.clj), [`os.clj`](src/bookmark2/os.clj), [`json.clj`](src/bookmark2/json.clj), [`log.clj`](src/bookmark2/log.clj) - page titles and opening links, per-OS calls, a small JSON writer, the JSON-lines log.
-- [`script/`](script/) - `install` (puts the command on the PATH, writes the config), `build_app` (the macOS app), and `make_icon`.
+- [`script/`](script/) - `install` (puts the command on the PATH, writes the config, then runs `build_app` on macOS), `build_app` (the macOS app), and `make_icon`.
 
 ## Rules
 
