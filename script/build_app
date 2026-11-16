@@ -16,7 +16,7 @@
 #
 # The app folder: --dest DIR, else BOOKMARK2_APP_DIR, else :app-dir in
 # ~/.config/bookmark2/config.edn (script/install --app-dir writes it), else
-# ~/Applications/Tools.
+# ~/Applications/My_Apps/Tools.
 #
 # Files: writes target/ (gitignored) and <app folder>/Bookmark2.app.
 # It never touches the Dock.
@@ -41,6 +41,23 @@ target="$repo/target"
 name="Bookmark2"
 version="1.0.0"
 
+# The JDK: JAVA_HOME, else a registered one, else Homebrew's openjdk. On macOS
+# /usr/bin/jar and /usr/bin/jpackage are stubs that fail without a registered JDK.
+jdk="${JAVA_HOME:-}"
+if [[ -z "$jdk" ]] && [[ -x /usr/libexec/java_home ]]; then
+  jdk="$(/usr/libexec/java_home 2>/dev/null || true)"
+fi
+for candidate in "$jdk" /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home \
+                 /usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home; do
+  if [[ -n "$candidate" && -x "$candidate/bin/jpackage" ]]; then jdk="$candidate"; break; fi
+  jdk=""
+done
+if [[ -z "$jdk" ]]; then
+  echo "build_app: no JDK with jpackage found; set JAVA_HOME" >&2
+  exit 1
+fi
+export JAVA_HOME="$jdk"
+
 cd "$repo"
 rm -rf "$target"
 mkdir -p "$target/classes" "$target/input" "$target/dist"
@@ -59,7 +76,7 @@ done < <(clojure -Spath | tr ':' '\n')
   echo "Main-Class: bookmark2.main"
   echo "Class-Path: ${classpath[*]}"
 } > "$target/manifest.txt"
-jar --create --file "$target/input/bookmark2.jar" --manifest "$target/manifest.txt" -C "$target/classes" .
+"$JAVA_HOME/bin/jar" --create --file "$target/input/bookmark2.jar" --manifest "$target/manifest.txt" -C "$target/classes" .
 
 echo "3/4 jpackage"
 # per-OS options; the icon comes from assets/icon (script/make_icon renders it)
@@ -69,7 +86,7 @@ case "$(uname -s)" in
                --icon "$repo/assets/icon/Bookmark2.icns") ;;
   Linux) mac=(--icon "$repo/assets/icon/bookmark2.png") ;;
 esac
-jpackage --type app-image \
+"$JAVA_HOME/bin/jpackage" --type app-image \
   --name "$name" \
   --app-version "$version" \
   --input "$target/input" \
@@ -91,7 +108,7 @@ app_dir="${dest:-${BOOKMARK2_APP_DIR:-}}"
 if [[ -z "$app_dir" && -f "$config" ]]; then
   app_dir="$(sed -n 's/.*:app-dir *"\([^"]*\)".*/\1/p' "$config" | head -1)"
 fi
-app_dir="${app_dir:-$HOME/Applications/Tools}"
+app_dir="${app_dir:-$HOME/Applications/My_Apps/Tools}"
 app_dir="${app_dir/#\~/$HOME}"
 app="$app_dir/$name.app"
 mkdir -p "$app_dir"
