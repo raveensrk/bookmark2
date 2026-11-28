@@ -115,4 +115,4 @@ mkdir -p "$app_dir"
 # Updated in place, never moved: whatever holds this path (Finder, Spotlight,
 # a pinned tile you add yourself) keeps finding it.
 rsync -a --delete "$target/dist/$name.app/" "$app/"
-echo "installed $app"
+echo "installed: $app"

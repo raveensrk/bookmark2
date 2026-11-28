@@ -47,12 +47,10 @@ After editing it, run [`script/make_icon`](script/make_icon) and commit the
 `.icns` and `.png` it writes. The build reads those files and never renders
 the SVG itself.
 
-Optional for maintainers: a commit on the default branch that touches `src/`,
-`assets/`, `deps.edn` or `script/build_app` builds the app in the pre-commit
-hook, and a failed build refuses the commit; post-commit installs it
-([`.githooks/app-install`](.githooks/app-install)). A fresh clone needs
-`git config core.hooksPath .githooks` to enable the hooks.
-`BOOKMARK2_NO_INSTALL=1 git commit ...` skips it once.
+Install the app with [`./install.sh`](install.sh) (builds and installs
+Bookmark2.app, no tests), or all apps with `install_all_my_apps_from_repos.sh`.
+The git hooks in `.githooks/` only lint (commit-msg, pre-push); they never
+build, install or test. Run the tests by hand, when asked.
 
 ## Check
 
