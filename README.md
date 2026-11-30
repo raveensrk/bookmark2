@@ -66,7 +66,7 @@ because there is no packaged librec for it.
 ```bash
 git clone https://github.com/raveensrk/bookmark2.git
 cd bookmark2
-bin/bookmark2 --data examples/data.rec      # try it on the sample links
+bin/bookmark2 open --data examples/data.rec # try it on the sample links
 ```
 
 The first run downloads Clojure, FlatLaf and its theme pack into `~/.m2`.
@@ -76,7 +76,7 @@ your links live:
 
 ```bash
 script/install --data ~/notes/links.rec
-bookmark2                                   # the window
+bookmark2 open                              # the window
 bookmark2 add https://example.com -t Reading/Articles
 bookmark2 read                              # what is tagged To Read
 ```
@@ -104,7 +104,7 @@ In the window, press `?` for the key reference.
 ```bash
 clojure -M:test                                         # tests (librec ones skip without it)
 cp examples/data.rec try.rec                            # a scratch copy (gitignored)
-bin/bookmark2 --repl 5555 --data try.rec                # socket REPL into the running window
+bin/bookmark2 open --repl 5555 --data try.rec           # socket REPL into the running window
 ```
 
 [`AGENTS.md`](AGENTS.md) describes the code layout and the project rules.

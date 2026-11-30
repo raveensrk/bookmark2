@@ -1,8 +1,9 @@
 (ns bookmark2.main
   "Entry point: parse the command line, then open the window, print or add.
 
-  Help, `list`, `add` and `read` never load the window namespace, so they start
-  fast and run without a display."
+  Only `open` loads the window namespace; help, `list`, `add` and `read` start
+  fast and run without a display. A call with no command prints the short help
+  and exits 1."
   (:gen-class)
   (:require [bookmark2.db :as db]
             [bookmark2.json :as json]
@@ -25,7 +26,7 @@
    {:long "--repl" :short "-r" :arg "PORT" :desc "socket REPL on 127.0.0.1:PORT, for debugging the window"}])
 
 (def commands
-  [["bookmark2" "open the window"]
+  [["bookmark2 open" "open the window"]
    ["bookmark2 add URL [TITLE...] [-t TAG]..." "add a link (no -t: To Read; no title: fetched)"]
    ["bookmark2 list [-t TAG] [--json]" "print links, newest first"]
    ["bookmark2 read" "print the To Read links (list -t \"To Read\")"]
@@ -135,7 +136,7 @@ WHERE THE DATA LIVES
   The window adds its settings there too: :theme, :font-size, :animations
   (false turns motion off) and :keys, the keys changed from the defaults.
 
-  examples/data.rec holds sample links: bookmark2 --data examples/data.rec
+  examples/data.rec holds sample links: bookmark2 open --data examples/data.rec
 
 ENVIRONMENT
   BOOKMARK2_DATA     the database, like --data
@@ -152,7 +153,7 @@ FILES
 
 EXIT CODES
   0  ok, or the window closed
-  1  add: refused, the link is already saved
+  1  no command, or an unknown one; add: refused, the link is already saved
   2  bad call
 "))
 
@@ -164,16 +165,17 @@ EXIT CODES
   (System/exit exit-usage))
 
 (defn parse-args
-  "{:command :window|:add|:list|:read|:help|:long-help, :words [...],
-    :tag [...], :json bool, :data file, :repl port}"
+  "{:command :none|:window|:add|:list|:read|:help|:long-help, :words [...],
+    :tag [...], :json bool, :data file, :repl port}
+  :none is a call that names no command; its :words are words that are not one."
   [args]
   (let [by-flag (into {} (mapcat (fn [o] [[(:long o) o] [(:short o) o]]) options))
-        command-words {"help" :long-help "add" :add "list" :list "read" :read}]
+        command-words {"help" :long-help "open" :window "add" :add "list" :list "read" :read}]
     (loop [[a & more] args
-           out {:command :window :words [] :tag []}]
+           out {:command :none :words [] :tag []}]
       (cond
         (nil? a) out
-        (and (= :window (:command out)) (command-words a)) (recur more (assoc out :command (command-words a)))
+        (and (= :none (:command out)) (empty? (:words out)) (command-words a)) (recur more (assoc out :command (command-words a)))
         (not (str/starts-with? a "-")) (recur more (update out :words conj a))
 
         :else
@@ -229,6 +231,14 @@ EXIT CODES
       :list (done (print-links path (first tag) json))
       :read (done (print-links path db/to-read json))
       :add (done (add-command path words tag))
+      ;; no command: bookmark2 has commands, so it never runs on its own
+      :none
+      (do
+        (if (seq words)
+          (binding [*out* *err*]
+            (println (str "bookmark2: '" (first words) "' is not a command, see 'bookmark2 --help'")))
+          (println (short-help)))
+        (done exit-refused))
       :window
       (do
         (when (seq words) (fail-usage (str "unknown argument " (first words))))

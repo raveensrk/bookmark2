@@ -16,7 +16,7 @@ that file. Nobody's personal data lives in this repo; only
 - [`src/bookmark2/rec.clj`](src/bookmark2/rec.clj) - GNU librec, called through Java's FFM API with no binding library, loaded at run time.
 - [`src/bookmark2/ui.clj`](src/bookmark2/ui.clj) - the window: the tag tree on the left, links folded by tag on the right, drag and drop, Settings, themes and text size. All state is in the `state` atom.
 - [`src/bookmark2/anim.clj`](src/bookmark2/anim.clj) - motion on FlatLaf's Animator: glides, the theme cross-fade, fading pop-ups, the spinner. Off with `:animations false`.
-- [`src/bookmark2/main.clj`](src/bookmark2/main.clj) - the command line (`add`, `list`, `read`). The options table drives the help.
+- [`src/bookmark2/main.clj`](src/bookmark2/main.clj) - the command line (`open`, `add`, `list`, `read`); a call with no command prints the help and exits 1. The options table drives the help.
 - [`src/bookmark2/web.clj`](src/bookmark2/web.clj), [`os.clj`](src/bookmark2/os.clj), [`json.clj`](src/bookmark2/json.clj), [`log.clj`](src/bookmark2/log.clj) - page titles and opening links, per-OS calls, a small JSON writer, the JSON-lines log.
 - [`script/`](script/) - `install` (puts the command on the PATH, writes the config, then runs `build_app` on macOS), `build_app` (the macOS app), and `make_icon`.
 
@@ -61,7 +61,7 @@ recfix examples/data.rec
 
 ## Debug the window
 
-`cp examples/data.rec try.rec && bin/bookmark2 --repl 5555 --data try.rec`
+`cp examples/data.rec try.rec && bin/bookmark2 open --repl 5555 --data try.rec`
 opens a socket REPL on 127.0.0.1:5555. `(bookmark2.ui/snapshot)` returns what
 the window shows. Widget calls go through
 `javax.swing.SwingUtilities/invokeLater`; use `invokeLater`, not

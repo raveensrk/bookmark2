@@ -92,6 +92,7 @@ esac
   --input "$target/input" \
   --main-jar bookmark2.jar \
   --main-class bookmark2.main \
+  --arguments open \
   --dest "$target/dist" \
   --java-options "--enable-native-access=ALL-UNNAMED" \
   --add-modules java.base,java.desktop,java.net.http,java.logging,java.management,java.naming,java.sql,jdk.unsupported \

@@ -8,20 +8,23 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # the app resolves a relative --data against the caller's folder
 export BOOKMARK2_CWD="$PWD"
 
-case "${1:-}" in
-  # print-only calls: headless, so macOS shows no dock icon for them
-  # (native access: they read data.rec through librec)
-  -h|--help|help|list|read|add)
-    jvm=(-J-Djava.awt.headless=true -J--enable-native-access=ALL-UNNAMED)
-    ;;
+# the window opens only for the open command; options may come before it
+window=
+for arg in "$@"; do
+  [[ "$arg" == open ]] && window=1
+done
+
+if [[ -n "$window" ]]; then
   # the window: native access for FlatLaf's helper and for librec
-  *)
-    jvm=(-J--enable-native-access=ALL-UNNAMED)
-    if [[ "$(uname -s)" == Darwin ]]; then
-      jvm+=(-J-Xdock:name=Bookmark2)
-    fi
-    ;;
-esac
+  jvm=(-J--enable-native-access=ALL-UNNAMED)
+  if [[ "$(uname -s)" == Darwin ]]; then
+    jvm+=(-J-Xdock:name=Bookmark2)
+  fi
+else
+  # print-only calls, a bare call's help among them: headless, so macOS shows
+  # no dock icon for them (native access: they read data.rec through librec)
+  jvm=(-J-Djava.awt.headless=true -J--enable-native-access=ALL-UNNAMED)
+fi
 
 cd "$repo"
 exec clojure "${jvm[@]}" -M -m bookmark2.main "$@"
