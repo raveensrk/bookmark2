@@ -48,7 +48,7 @@ After editing it, run [`script/make_icon`](script/make_icon) and commit the
 the SVG itself.
 
 Install the app with [`./install.sh`](install.sh) (builds and installs
-Bookmark2.app, no tests), or all apps with `install_all_my_apps_from_repos.sh`.
+Bookmark2.app, no tests), or all apps with `install_apps`.
 The git hooks in `.githooks/` only lint (commit-msg, pre-push); they never
 build, install or test. Run the tests by hand, when asked.
 
