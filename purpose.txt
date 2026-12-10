@@ -1,0 +1,1 @@
+Bookmarks and a reading list in one recfile, with a desktop app and a CLI.
