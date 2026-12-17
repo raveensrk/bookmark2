@@ -1,0 +1,13 @@
+# Linux test: zig build test on the latest Ubuntu LTS, recutils from apt.
+#   docker build -f test/Dockerfile.linux -t bookmark2-linuxtest . && docker run --rm bookmark2-linuxtest
+FROM ubuntu:26.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      recutils librec-dev curl ca-certificates xz-utils python3 && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL "https://ziglang.org/download/0.17.0/zig-$(uname -m)-linux-0.17.0.tar.xz" | tar -xJ -C /opt \
+ && ln -s "/opt/zig-$(uname -m)-linux-0.17.0/zig" /usr/local/bin/zig
+RUN useradd -m demo
+USER demo
+RUN mkdir -p /home/demo/bookmark2
+WORKDIR /home/demo/bookmark2
+COPY --chown=demo . .
+CMD ["sh", "-c", "zig version && recinf --version | head -1 && zig build test && mkdir -p /home/demo/tmp && echo LINUX-OK"]

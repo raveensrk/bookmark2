@@ -37,8 +37,9 @@ Usage: `man bookmark2`, or `bookmark2 --help`.
 
 ## Where is it meant to be used?
 
-In a terminal on macOS, where it is developed and tested. Linux should work
-with the distribution's librec, but it is untested. Windows is not supported,
+In a terminal on macOS, where it is developed, and on Linux, tested in Docker
+on the latest Ubuntu LTS with the distribution's recutils
+([`test/Dockerfile.linux`](test/Dockerfile.linux)). Windows is not supported,
 because librec is not packaged for it.
 
 ## Who is the target audience?
@@ -52,7 +53,7 @@ and can keep in git. Mainly its author.
 - [x] Created dates, and sort newest first
 - [x] Writes match `recins` and are refused when the file changed on disk
 - [x] A manpage, installed by `install.sh`
-- [ ] Tested on Linux, in Docker on the latest Ubuntu LTS
+- [x] Tested on Linux, in Docker on the latest Ubuntu LTS
 
 ## License
 

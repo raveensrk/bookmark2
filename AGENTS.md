@@ -50,4 +50,6 @@ librec. Nobody's personal data lives in this repo; only
 zig build test
 recfix examples/data.rec
 mandoc -Tlint bookmark2.1
+docker build -f test/Dockerfile.linux -t bookmark2-linuxtest .
+docker run --rm bookmark2-linuxtest
 ```
