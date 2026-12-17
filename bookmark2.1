@@ -1,0 +1,220 @@
+.Dd December 17, 2026
+.Dt BOOKMARK2 1
+.Os
+.Sh NAME
+.Nm bookmark2
+.Nd bookmarks and a reading list in one recfile
+.Sh SYNOPSIS
+.Nm
+.Cm add
+.Ar URL
+.Op Ar TITLE ...
+.Op Fl t Ar TAG
+.Op Fl -note Ar TEXT
+.Op Fl n
+.Nm
+.Cm list
+.Op Fl t Ar TAG
+.Op Fl s Ar KEY
+.Op Fl r
+.Op Fl j
+.Nm
+.Cm read
+.Op Fl j
+.Nm
+.Cm show
+.Ar URL
+.Op Fl j
+.Nm
+.Cm edit
+.Ar URL
+.Op Ar options
+.Nm
+.Cm rm
+.Ar URL
+.Op Fl y
+.Op Fl n
+.Nm
+.Cm help
+.Sh DESCRIPTION
+.Nm
+keeps every link as a record in one GNU recutils file.
+Tags organize the links, and a
+.Ql /
+nests a tag into a tree, such as
+.Ql Hardware/FPGA .
+The reading list is two tags,
+.Ql To Read
+and
+.Ql Read .
+.Pp
+Every command takes
+.Fl d Ar FILE
+and
+.Fl h .
+Any other option a command does not take is refused.
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm add Ar URL Op Ar TITLE ...
+Add a link and stamp it with
+.Ql Created ,
+the local time.
+With no title, the page's title is fetched with
+.Xr curl 1 ;
+with no
+.Fl t ,
+the link is tagged To Read.
+A URL already saved is refused; the scheme, a leading
+.Ql www. ,
+a trailing
+.Ql /
+and a
+.Ql # Ns fragment
+are ignored when comparing.
+.Bl -tag -width Ds
+.It Fl t , Fl -tag Ar TAG
+Tag the link; repeat for more.
+.It Fl -note Ar TEXT
+A note.
+.El
+.It Cm list
+Print links as tab-separated lines: created date, URL, title, tags.
+.Bl -tag -width Ds
+.It Fl t , Fl -tag Ar TAG
+Only links with that tag or one below it.
+.It Fl s , Fl -sort Ar KEY
+.Cm created
+(the default, newest first),
+.Cm title
+or
+.Cm url .
+Links with no
+.Ql Created
+come last, newest in the file first.
+.It Fl r , Fl -reverse
+Reverse the order.
+.It Fl j , Fl -json
+JSON instead of lines.
+.El
+.It Cm read
+The links tagged To Read; the same as
+.Nm
+.Cm list
+.Fl t Qq To Read .
+.It Cm show Ar URL
+Every field of one link.
+.It Cm edit Ar URL
+Change a link.
+.Bl -tag -width Ds
+.It Fl -title Ar TEXT
+A new title; empty removes it.
+.It Fl -fetch-title
+The page's title, fetched with
+.Xr curl 1 .
+Refused when the page has none.
+.It Fl -note Ar TEXT
+A new note; empty removes it.
+.It Fl -url Ar NEW
+A new URL.
+.It Fl t , Fl -tag Ar TAG
+Replace every tag; repeat for more.
+.It Fl -add-tag Ar TAG , Fl -remove-tag Ar TAG
+Add or remove one tag; repeatable.
+.It Fl -created Ar WHEN
+.Ql YYYY-MM-DD
+or
+.Ql YYYY-MM-DDTHH:MM .
+.El
+.It Cm rm Ar URL
+Delete a link.
+Asks
+.Dq Are you sure?
+first.
+.Bl -tag -width Ds
+.It Fl y , Fl -yes
+Do not ask.
+.El
+.It Cm help
+The long help.
+.El
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl d , Fl -data Ar FILE
+The database; see
+.Sx FILES .
+.It Fl n , Fl -dry-run
+For
+.Cm add ,
+.Cm edit
+and
+.Cm rm :
+print the file as it would be, and write nothing.
+.It Fl h , Fl -help
+Short help, for
+.Nm
+or for one command.
+.El
+.Sh THE FILE
+.Bd -literal -offset indent
+%rec: Link
+%key: Url
+
+Url: https://icestudio.io/
+Title: Icestudio
+Tag: Hardware/FPGA
+Tag: To Read
+Note: visual editor
+Created: 2026-12-17T22:50
+.Ed
+.Pp
+Reads and writes go through GNU librec, so the bytes written are the ones
+.Xr recins 1
+would write.
+A write is refused when another program changed the file since it was
+read, and it lands with one rename.
+The first
+.Cm add
+creates the file and its folders.
+.Sh ENVIRONMENT
+.Bl -tag -width XDG_CONFIG_HOME
+.It Ev BOOKMARK2_DATA
+The database, like
+.Fl d .
+.It Ev XDG_CONFIG_HOME
+Where the config lives; default
+.Pa ~/.config .
+.It Ev XDG_DATA_HOME
+Where the default database lives; default
+.Pa ~/.local/share .
+.El
+.Sh FILES
+The database is the first of:
+.Fl d Ar FILE ,
+.Ev BOOKMARK2_DATA ,
+.Ql :data Qq FILE
+in the config, and
+.Pa ~/.local/share/bookmark2/data.rec .
+.Bl -tag -width Ds
+.It Pa ~/.config/bookmark2/config.edn
+Read for
+.Ql :data
+only.
+.El
+.Sh EXIT STATUS
+.Ex -std
+A bare call, an unknown command, a bad option, a refusal and a failure all
+exit 1; help exits 0.
+.Sh EXAMPLES
+Add a link with a tag:
+.Dl $ bookmark2 add https://icestudio.io -t Hardware/FPGA
+.Pp
+Mark a link read:
+.Dl $ bookmark2 edit https://icestudio.io --remove-tag \(dqTo Read\(dq --add-tag Read
+.Pp
+The ten newest links:
+.Dl $ bookmark2 list | head
+.Sh SEE ALSO
+.Xr curl 1 ,
+.Xr recfix 1 ,
+.Xr recins 1 ,
+.Xr recsel 1

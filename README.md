@@ -1,69 +1,60 @@
 # bookmark2
 
-Bookmarks and a reading list in one plain-text file, from the command line.
+![How bookmark2 fits together](ARCHITECTURE.svg)
 
-Every link is a record in a single [GNU recutils](https://www.gnu.org/software/recutils/)
-file. Tags organize it, and a `/` nests a tag into a tree (`Hardware/FPGA`).
-Your reading list is two more tags, `To Read` and `Read`. Because the file is
-plain text, `recsel`, `recfix`, `grep` and your editor all work on it, and it
-diffs well in git.
+## What is this project?
+
+bookmark2 keeps your bookmarks and reading list in one plain-text
+[GNU recutils](https://www.gnu.org/software/recutils/) file. A small command
+line adds, lists, shows, edits and deletes links. Tags organize them, and a
+`/` nests a tag.
 
 ```text
-%rec: Link
-%key: Url
-
 Url: https://www.nand2tetris.org/
 Title: Nand to Tetris
 Tag: Hardware
 Tag: To Read
-Note: build a computer from first principles
 Created: 2026-12-17T22:50
 ```
 
-## Features
+## Why does this project exist?
 
-- **Add, list, show, edit, delete** links: `add`, `list`, `show`, `edit`,
-  `rm`. `read` lists what is tagged To Read.
-- **Newest first**: `add` stamps `Created`, and `list` sorts by it, or by
-  title or URL.
-- **Safe writes**: the bytes are librec's, the same ones `recins` writes, and
-  a write is refused if another program changed the file since it was read.
-- **Fast**: one small binary; listing 2,000 links takes about 20 ms.
+Browser bookmarks are locked in one browser and hard to search, script or keep
+in git. bookmark2 keeps links in a text file you own, which `grep`, `recsel`
+and your editor all read, and saving a link is one fast command.
 
-## Requirements
+## How was it developed?
 
-- [Zig](https://ziglang.org/) 0.17, to build.
-- GNU recutils, which provides librec: `brew install recutils` or
-  `apt install recutils`.
-- `curl`, to fetch a page title when `add` is given none.
+- Zig 0.17, with GNU librec linked from the system, and `curl` for page
+  titles. No other libraries.
+- Build: `zig build`. Install: `./install.sh --apply` puts the binary in
+  `~/.local/bin` and the manpage in `~/.local/share/man/man1`.
+- Test: `zig build test`, a shell script that acts out every command on temp
+  files and checks writes against `recins`.
+- Method: test first, on invented data.
 
-## Install
+Usage: `man bookmark2`, or `bookmark2 --help`.
 
-```bash
-git clone https://github.com/raveensrk/bookmark2.git
-cd bookmark2
-./install.sh --apply          # builds and installs ~/.local/bin/bookmark2
-bookmark2 add https://example.com -t Reading/Articles
-```
+## Where is it meant to be used?
 
-Then run `bookmark2 --help`. `bookmark2 help` prints everything: the file
-format, every option, where the data lives and the exit codes.
+In a terminal on macOS, where it is developed and tested. Linux should work
+with the distribution's librec, but it is untested. Windows is not supported,
+because librec is not packaged for it.
 
-[`script/backfill_created`](script/backfill_created) gives links saved before
-`Created` existed the date of the first git commit that holds them.
+## Who is the target audience?
 
-## Development
+People who live in a terminal and want their links in a plain file they own
+and can keep in git. Mainly its author.
 
-```bash
-zig build                     # zig-out/bin/bookmark2
-zig build test                # the CLI tests, on temp files
-```
+## When will this project be finished?
 
-[`AGENTS.md`](AGENTS.md) describes the code layout and the project rules.
+- [x] Add, list, show, edit and delete links from the command line
+- [x] Created dates, and sort newest first
+- [x] Writes match `recins` and are refused when the file changed on disk
+- [x] A manpage, installed by `install.sh`
+- [ ] Tested on Linux, in Docker on the latest Ubuntu LTS
 
 ## License
 
-bookmark2 is free software, licensed under the
-[GNU General Public License v3.0 or later](LICENSE). It links GNU librec from
-[recutils](https://www.gnu.org/software/recutils/) (GPL-3.0) from your system;
-librec is not bundled.
+[GNU General Public License v3.0 or later](LICENSE). bookmark2 links GNU
+librec (GPL-3.0) from your system; librec is not bundled.
