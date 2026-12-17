@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# backfill_created: give every link with no Created field the date of the
+# first git commit that holds its Url. The database must be tracked in git.
+# Links in the first commit get that commit's date, even if older.
+#
+#   script/backfill_created [--apply] FILE
+# Without --apply it is a dry run: it prints `DATE URL` for each link it
+# would change and writes nothing.
+# Writes go through `bookmark2 edit URL --created DATE`, one per link.
+#   script/backfill_created -h | --help | help
+set -euo pipefail
+apply=0 file=
+for a in "$@"; do
+  case "$a" in
+    -h|--help|help) sed -n '2,/^[^#]/{/^[^#]/d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    --apply) apply=1 ;;
+    -*) echo "backfill_created: unknown option $a" >&2; exit 1 ;;
+    *) file=$a ;;
+  esac
+done
+[ -n "$file" ] || { echo "backfill_created: missing FILE" >&2; exit 1; }
+data=(-d "$file")
+[ -f "$file" ] || { echo "backfill_created: no file $file" >&2; exit 1; }
+dir=$(cd "$(dirname "$file")" && pwd)
+top=$(git -C "$dir" rev-parse --show-toplevel) || { echo "backfill_created: $file is not in git" >&2; exit 1; }
+rel=${dir#"$top"}/$(basename "$file"); rel=${rel#/}
+
+declare -A first
+while read -r hash date; do
+  while IFS= read -r url; do
+    [ -n "${first[$url]:-}" ] || first[$url]=$date
+  done < <(git -C "$top" show "$hash:$rel" 2>/dev/null | sed -n 's/^Url: //p')
+done < <(git -C "$top" log --reverse --format='%H %ad' --date=format-local:'%Y-%m-%dT%H:%M' -- "$rel")
+
+n=0 missing=0
+while IFS=$'\t' read -r created url _; do
+  [ "$created" = - ] || continue
+  d=${first[$url]:-}
+  if [ -z "$d" ]; then missing=$((missing + 1)); echo "no commit holds $url" >&2; continue; fi
+  n=$((n + 1))
+  if [ "$apply" = 1 ]; then bookmark2 "${data[@]}" edit "$url" --created "$d" >/dev/null; else echo "$d $url"; fi
+done < <(bookmark2 "${data[@]}" list)
+echo "$( [ "$apply" = 1 ] && echo changed || echo would change) $n links; $missing with no commit" >&2

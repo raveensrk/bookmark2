@@ -1,8 +1,7 @@
-.cpcache/
-.nrepl-port
-*.bookmark2.tmp
-target/
+.zig-cache/
+zig-out/
+*.tmp-bookmark2
 
-# your links live outside the repo (see script/install --data); never commit one,
-# nor a scratch copy like try.rec (examples/data.rec is the only tracked .rec)
+# your links live outside the repo (see --data); never commit one, nor a
+# scratch copy like try.rec (examples/data.rec is the only tracked .rec)
 /*.rec

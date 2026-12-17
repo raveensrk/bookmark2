@@ -1,69 +1,46 @@
 # AGENTS.md
 
 Guidance for anyone, human or coding agent, changing bookmark2. Usage lives in
-`bin/bookmark2 help`, and the overview in [README.md](README.md).
+`bookmark2 help`, and the overview in [README.md](README.md).
 
 bookmark2 keeps every link in one GNU recutils file: `Link` records with a
-`Url`, optional `Title` and `Note`, and any number of `Tag` fields. A `/` nests
-a tag. A Clojure + Swing + FlatLaf window and a command line read and write
-that file. Nobody's personal data lives in this repo; only
+`Url`, optional `Title` and `Note`, any number of `Tag` fields, and `Created`.
+A `/` nests a tag. A Zig command line reads and writes that file through
+librec. Nobody's personal data lives in this repo; only
 [`examples/data.rec`](examples/data.rec) holds sample links.
 
 ## Layout
 
-- [`src/bookmark2/db.clj`](src/bookmark2/db.clj) - finding the database (`--data`, `BOOKMARK2_DATA`, `~/.config/bookmark2/config.edn`, then `~/.local/share/bookmark2/data.rec`; with none of them, the window asks), setting the default, reading it, and planning changes: add, edit, tags, read toggle, rename a tag subtree. No Swing.
-- [`src/bookmark2/store.clj`](src/bookmark2/store.clj) - `commit!`, which refuses when the file changed on disk, plus undo and url normalizing.
-- [`src/bookmark2/rec.clj`](src/bookmark2/rec.clj) - GNU librec, called through Java's FFM API with no binding library, loaded at run time.
-- [`src/bookmark2/ui.clj`](src/bookmark2/ui.clj) - the window: the tag tree on the left, links folded by tag on the right, drag and drop, Settings, themes and text size. All state is in the `state` atom.
-- [`src/bookmark2/anim.clj`](src/bookmark2/anim.clj) - motion on FlatLaf's Animator: glides, the theme cross-fade, fading pop-ups, the spinner. Off with `:animations false`.
-- [`src/bookmark2/main.clj`](src/bookmark2/main.clj) - the command line (`open`, `add`, `list`, `read`); a call with no command prints the help and exits 1. The options table drives the help.
-- [`src/bookmark2/web.clj`](src/bookmark2/web.clj), [`os.clj`](src/bookmark2/os.clj), [`json.clj`](src/bookmark2/json.clj), [`log.clj`](src/bookmark2/log.clj) - page titles and opening links, per-OS calls, a small JSON writer, the JSON-lines log.
-- [`script/`](script/) - `install` (puts the command on the PATH, writes the config, then runs `build_app` on macOS), `build_app` (the macOS app), and `make_icon`.
+- [`src/main.zig`](src/main.zig) - the command line: arguments, finding the
+  database, add, list, read, show, edit, rm, the help, the title fetch.
+- [`src/rec.zig`](src/rec.zig) - GNU librec, declared by hand as `extern fn`
+  (Zig 0.17 has no `@cImport`), and the one read and one change path.
+- [`build.zig`](build.zig) - the binary, linked to the system's librec;
+  `-Dlibrec-dir=DIR` when it is elsewhere.
+- [`test/cli_test.sh`](test/cli_test.sh) - acts out every command on temp
+  files; `zig build test` runs it.
+- [`script/backfill_created`](script/backfill_created) - dates old links from
+  git history.
+- [`install.sh`](install.sh) - builds and installs the binary; dry run unless
+  `--apply`.
 
 ## Rules
 
-- Libraries: FlatLaf and its theme pack (`flatlaf-intellij-themes`, the same version), nothing else. Everything else comes from the JDK or is written here. Open an issue before adding a dependency.
-- Writes are librec's bytes, the same ones `recins` writes. [`test/bookmark2/db_test.clj`](test/bookmark2/db_test.clj) checks that against the real tool; keep it passing.
-- librec is GPL-3.0. It is loaded at run time from the user's system, never bundled into the app.
-- Every librec call holds `rec/lock`, because librec is not thread-safe. A C `int` argument needs a Java `int`: `downcall` coerces by layout, so add every new signature to its `signatures` table.
-- Every write is a plan first, `[[path old new] ...]`, and goes through `store/commit!`.
-- Dark themes only. `themes` in `ui.clj` lists the dark ones, and the colours the app draws itself (`accent`, `dim`, `band`, `tag-color`) come from the theme's `UIManager` keys, so they follow a theme switch.
-- Keyboard first: every action needs a key. `pane-keys` (single keys per pane) and `app-actions` (menu shortcuts) in `ui.clj` drive the bindings, the help, the status-bar hints and Settings > Keyboard, so a new action goes into one of those tables, never as an unlisted binding.
-- Text size drives the layout: sizes in code are at 13 pt and go through `UIScale/scale`, so they grow with the 20 pt default.
-- Settings the user picks go in `config.edn` (`:theme :font-size :keys :animations`); what the window remembers goes in `view.edn` (`:sort :session`).
-- Per-OS calls (text editor, reveal in file manager) live in [`os.clj`](src/bookmark2/os.clj).
-- Never commit a personal database. `/data.rec` is gitignored, and tests use temp files or `examples/data.rec`.
-
-## The macOS app
-
-[`script/build_app`](script/build_app) builds the app with the JDK's own `jar`
-and `jpackage`, no build library. It updates `Bookmark2.app` in place in the
-app folder: `--dest DIR`, else `BOOKMARK2_APP_DIR`, else `:app-dir` in the config, else
-`~/Applications/My_Apps/Tools`. `main` needs `(:gen-class)`, because `jpackage`
-starts it as a Java class.
-
-The icon's source is [`assets/icon/bookmark2.svg`](assets/icon/bookmark2.svg).
-After editing it, run [`script/make_icon`](script/make_icon) and commit the
-`.icns` and `.png` it writes. The build reads those files and never renders
-the SVG itself.
-
-Install the app with [`./install.sh`](install.sh) (builds and installs
-Bookmark2.app, no tests), or all apps with `install_apps`.
-The git hooks in `.githooks/` only lint (commit-msg, pre-push); they never
-build, install or test. Run the tests by hand, when asked.
+- No libraries beyond Zig's std, libc and librec.
+- Writes are librec's bytes, the same ones `recins` writes. The test checks
+  that against the real tool; keep it passing.
+- librec is GPL-3.0. It is linked from the user's system, never bundled.
+- An extern declaration must match `rec.h` (recutils 1.9) exactly.
+- Every write is a change on the text read, refused when the file changed on
+  disk since, and lands with one rename. A write that adds librec integrity
+  errors is refused.
+- Every command takes `-h`; writes take `--dry-run`; `rm` asks unless `-y`.
+- Never commit a personal database. `/*.rec` is gitignored, and tests use temp
+  files or `examples/data.rec`.
 
 ## Check
 
 ```bash
-clojure -M:test
+zig build test
 recfix examples/data.rec
 ```
-
-## Debug the window
-
-`cp examples/data.rec try.rec && bin/bookmark2 open --repl 5555 --data try.rec`
-opens a socket REPL on 127.0.0.1:5555. `(bookmark2.ui/snapshot)` returns what
-the window shows. Widget calls go through
-`javax.swing.SwingUtilities/invokeLater`; use `invokeLater`, not
-`invokeAndWait`, for anything that opens a modal dialog. Test writes on a copy.
-The log is at `~/.local/state/bookmark2/log.jsonl`.
