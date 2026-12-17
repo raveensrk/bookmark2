@@ -60,7 +60,8 @@ const long_help =
     \\  edit URL            --title TEXT, --note TEXT (empty removes it),
     \\                      --url NEW, -t, --tag TAG (replaces every tag),
     \\                      --add-tag TAG, --remove-tag TAG (repeatable),
-    \\                      --created WHEN (YYYY-MM-DDTHH:MM).
+    \\                      --created WHEN (YYYY-MM-DDTHH:MM),
+    \\                      --fetch-title (the page's title, through curl).
     \\                      Mark a link read:
     \\                        bookmark2 edit URL --remove-tag "To Read" --add-tag Read
     \\  rm URL              asks "Are you sure?"; -y, --yes skips the question.
@@ -118,6 +119,7 @@ const cmd_help = [_]struct { Cmd, []const u8 }{
     .{ .edit, "bookmark2 edit URL [--title T] [--note T] [--url NEW] [-t TAG]...\n" ++
         "               [--add-tag TAG]... [--remove-tag TAG]... [--created WHEN] [-n]\n" ++
         "  change a link; -t replaces every tag\n\n" ++
+        "  --fetch-title sets the title from the page\n\n" ++
         "Example:\n" ++
         "  bookmark2 edit https://ziglang.org --remove-tag \"To Read\" --add-tag Read\n" },
     .{ .rm, "bookmark2 rm URL [-y] [-n]\n  delete a link; asks first unless -y\n\n" ++
@@ -139,6 +141,7 @@ const Flag = enum {
     note,
     url,
     created,
+    fetch_title,
 };
 
 /// Every flag: its long and short spelling, and whether it takes a value.
@@ -157,6 +160,7 @@ const flag_table = [_]struct { Flag, []const u8, []const u8, bool }{
     .{ .note, "--note", "", true },
     .{ .url, "--url", "", true },
     .{ .created, "--created", "", true },
+    .{ .fetch_title, "--fetch-title", "", false },
 };
 
 /// The flags each command takes, besides --data and --help.
@@ -166,7 +170,10 @@ fn applies(cmd: Cmd, f: Flag) bool {
         .add => &.{ .tag, .note, .dry_run },
         .list => &.{ .tag, .sort, .reverse, .json },
         .read, .show => &.{.json},
-        .edit => &.{ .title, .note, .url, .tag, .add_tag, .remove_tag, .created, .dry_run },
+        .edit => &.{
+            .title, .note,    .url,         .tag, .add_tag, .remove_tag,
+            .created, .dry_run, .fetch_title,
+        },
         .rm => &.{ .yes, .dry_run },
     };
     return std.mem.indexOfScalar(Flag, ok, f) != null;
@@ -188,6 +195,7 @@ const Opts = struct {
     note: ?[]const u8 = null,
     url: ?[]const u8 = null,
     created: ?[]const u8 = null,
+    fetch_title: bool = false,
     yes: bool = false,
     dry_run: bool = false,
     seen: std.ArrayList(struct { Flag, []const u8 }) = .empty,
@@ -302,6 +310,7 @@ fn parse(args: []const [:0]const u8) !Opts {
             .note => o.note = v,
             .url => o.url = v,
             .created => o.created = v,
+            .fetch_title => o.fetch_title = true,
         }
     }
     return o;
@@ -532,6 +541,10 @@ fn edit(path: []const u8, o: *Opts) !void {
     const url = needUrl(o, "edit");
     const db = try load(path, false);
     const l = findOrFail(db, url);
+    if (o.fetch_title and o.title == null) {
+        const u = l.get("Url").?;
+        o.title = try pageTitle(u) orelse fail("no title found at {s}", .{u});
+    }
     if (o.url) |nu| {
         checkUrl(nu);
         if (find(db, nu)) |other| if (other.index != l.index) fail("already saved: {s}", .{nu});
@@ -720,11 +733,15 @@ fn writeJson(w: *Io.Writer, l: Link) !void {
 
 /// The page's <title> through curl, else the URL's last path segment.
 fn fetchTitle(url: []const u8) ![]const u8 {
-    const fallback = blk: {
-        const u = std.mem.trimEnd(u8, url, "/");
-        const k = std.mem.lastIndexOfScalar(u8, u, '/') orelse break :blk u;
-        break :blk u[k + 1 ..];
-    };
+    if (try pageTitle(url)) |t| return t;
+    const u = std.mem.trimEnd(u8, url, "/");
+    const k = std.mem.lastIndexOfScalar(u8, u, '/') orelse return u;
+    return u[k + 1 ..];
+}
+
+/// The page's <title> through curl; null when there is none.
+fn pageTitle(url: []const u8) !?[]const u8 {
+    const fallback: ?[]const u8 = null;
     const r = std.process.run(g_a, g_io, .{
         .argv = &.{
             "curl", "-sL", "--max-time", "8", "--max-filesize", "2000000",

@@ -62,5 +62,11 @@ cp t.rec changed.rec
 echo y >&3; exec 3>&-
 wait "$pid"; rc=$?
 ok "changed on disk refused" '[ "$rc" = 1 ] && cmp t.rec changed.rec && grep -q demo.example/late t.rec && grep -q demo.example/n t.rec'
+printf '<title>Fetched &amp; Fine</title>' > ft.html
+"$B" add "file://$tmp/ft.html" "Old" >/dev/null
+ok "edit --fetch-title sets the page title" '"$B" edit "file://$tmp/ft.html" --fetch-title && "$B" show "file://$tmp/ft.html" | grep -q "^Title: Fetched & Fine$"'
+printf 'no title here' > nt.html
+"$B" add "file://$tmp/nt.html" "Keep" >/dev/null
+ok "edit --fetch-title refuses a page with no title" '! "$B" edit "file://$tmp/nt.html" --fetch-title && "$B" show "file://$tmp/nt.html" | grep -q "^Title: Keep$"'
 echo "$fails failed"
 [ "$fails" = 0 ]
