@@ -6,6 +6,7 @@ Url: https://www.gnu.org/software/recutils/
 Title: GNU Recutils
 Tag: Software/Tools
 Note: the file format bookmark2 stores links in
+Created: 2026-02-14T09:30
 
 Url: https://www.formdev.com/flatlaf/
 Title: FlatLaf - Swing Look and Feel
@@ -15,6 +16,7 @@ Url: https://clojure.org/guides/getting_started
 Title: Clojure - Getting Started
 Tag: Software/Clojure
 Tag: To Read
+Created: 2026-04-03T21:15
 
 Url: https://clojure.org/reference/reader
 Title: Clojure - The Reader
@@ -24,6 +26,7 @@ Url: https://openjdk.org/jeps/454
 Title: JEP 454: Foreign Function & Memory API
 Tag: Software/Java
 Tag: Read
+Created: 2026-06-20T08:05
 
 Url: https://www.gnu.org/software/emacs/manual/
 Title: GNU Emacs Manual
@@ -37,6 +40,7 @@ Url: https://riscv.org/specifications/
 Title: RISC-V Specifications
 Tag: Hardware/RISC-V
 Tag: To Read
+Created: 2026-09-11T18:40
 
 Url: https://www.fpga4fun.com/
 Title: fpga4fun.com - where FPGAs are fun
@@ -47,6 +51,7 @@ Title: Nand to Tetris
 Tag: Hardware
 Tag: Learning
 Note: build a computer from first principles
+Created: 2026-11-02T12:00
 
 Url: https://en.wikipedia.org/wiki/Plain_text
 Title: Plain text - Wikipedia

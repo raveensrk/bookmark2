@@ -65,6 +65,9 @@ const long_help =
     \\                        bookmark2 edit URL --remove-tag "To Read" --add-tag Read
     \\  rm URL              asks "Are you sure?"; -y, --yes skips the question.
     \\
+    \\  -d and -h work on every command; any other option a command does not
+    \\  take is refused, e.g. "bookmark2: --title does not apply to list".
+    \\
     \\THE DATABASE
     \\  One GNU recutils file, read and written through librec:
     \\
@@ -102,13 +105,72 @@ const long_help =
 const Cmd = enum { add, list, read, show, edit, rm };
 
 const cmd_help = [_]struct { Cmd, []const u8 }{
-    .{ .add, "bookmark2 add URL [TITLE...] [-t TAG]... [--note TEXT] [-n]\n  add a link; no -t tags it To Read; no title fetches the page's\n\nExample:\n  bookmark2 add https://ziglang.org Zig -t Software/Zig\n" },
-    .{ .list, "bookmark2 list [-t TAG] [-s created|title|url] [-r] [-j]\n  print links, newest Created first\n\nExample:\n  bookmark2 list -t Hardware\n" },
-    .{ .read, "bookmark2 read [-j]\n  print the links tagged To Read\n\nExample:\n  bookmark2 read\n" },
-    .{ .show, "bookmark2 show URL [-j]\n  print every field of one link\n\nExample:\n  bookmark2 show https://ziglang.org\n" },
-    .{ .edit, "bookmark2 edit URL [--title T] [--note T] [--url NEW] [-t TAG]...\n               [--add-tag TAG]... [--remove-tag TAG]... [--created WHEN] [-n]\n  change a link; -t replaces every tag\n\nExample:\n  bookmark2 edit https://ziglang.org --remove-tag \"To Read\" --add-tag Read\n" },
-    .{ .rm, "bookmark2 rm URL [-y] [-n]\n  delete a link; asks first unless -y\n\nExample:\n  bookmark2 rm https://ziglang.org -y\n" },
+    .{ .add, "bookmark2 add URL [TITLE...] [-t TAG]... [--note TEXT] [-n]\n" ++
+        "  add a link; no -t tags it To Read; no title fetches the page's\n\n" ++
+        "Example:\n  bookmark2 add https://ziglang.org Zig -t Software/Zig\n" },
+    .{ .list, "bookmark2 list [-t TAG] [-s created|title|url] [-r] [-j]\n" ++
+        "  print links, newest Created first\n\n" ++
+        "Example:\n  bookmark2 list -t Hardware\n" },
+    .{ .read, "bookmark2 read [-j]\n  print the links tagged To Read\n\n" ++
+        "Example:\n  bookmark2 read\n" },
+    .{ .show, "bookmark2 show URL [-j]\n  print every field of one link\n\n" ++
+        "Example:\n  bookmark2 show https://ziglang.org\n" },
+    .{ .edit, "bookmark2 edit URL [--title T] [--note T] [--url NEW] [-t TAG]...\n" ++
+        "               [--add-tag TAG]... [--remove-tag TAG]... [--created WHEN] [-n]\n" ++
+        "  change a link; -t replaces every tag\n\n" ++
+        "Example:\n" ++
+        "  bookmark2 edit https://ziglang.org --remove-tag \"To Read\" --add-tag Read\n" },
+    .{ .rm, "bookmark2 rm URL [-y] [-n]\n  delete a link; asks first unless -y\n\n" ++
+        "Example:\n  bookmark2 rm https://ziglang.org -y\n" },
 };
+
+const Flag = enum {
+    help,
+    data,
+    json,
+    reverse,
+    yes,
+    dry_run,
+    tag,
+    add_tag,
+    remove_tag,
+    sort,
+    title,
+    note,
+    url,
+    created,
+};
+
+/// Every flag: its long and short spelling, and whether it takes a value.
+const flag_table = [_]struct { Flag, []const u8, []const u8, bool }{
+    .{ .help, "--help", "-h", false },
+    .{ .data, "--data", "-d", true },
+    .{ .json, "--json", "-j", false },
+    .{ .reverse, "--reverse", "-r", false },
+    .{ .yes, "--yes", "-y", false },
+    .{ .dry_run, "--dry-run", "-n", false },
+    .{ .tag, "--tag", "-t", true },
+    .{ .add_tag, "--add-tag", "", true },
+    .{ .remove_tag, "--remove-tag", "", true },
+    .{ .sort, "--sort", "-s", true },
+    .{ .title, "--title", "", true },
+    .{ .note, "--note", "", true },
+    .{ .url, "--url", "", true },
+    .{ .created, "--created", "", true },
+};
+
+/// The flags each command takes, besides --data and --help.
+fn applies(cmd: Cmd, f: Flag) bool {
+    if (f == .help or f == .data) return true;
+    const ok: []const Flag = switch (cmd) {
+        .add => &.{ .tag, .note, .dry_run },
+        .list => &.{ .tag, .sort, .reverse, .json },
+        .read, .show => &.{.json},
+        .edit => &.{ .title, .note, .url, .tag, .add_tag, .remove_tag, .created, .dry_run },
+        .rm => &.{ .yes, .dry_run },
+    };
+    return std.mem.indexOfScalar(Flag, ok, f) != null;
+}
 
 const Opts = struct {
     cmd: ?Cmd = null,
@@ -128,6 +190,7 @@ const Opts = struct {
     created: ?[]const u8 = null,
     yes: bool = false,
     dry_run: bool = false,
+    seen: std.ArrayList(struct { Flag, []const u8 }) = .empty,
 };
 
 var g_io: Io = undefined;
@@ -156,15 +219,20 @@ pub fn main(init: std.process.Init) !void {
     const argv = try init.minimal.args.toSlice(g_a);
     const args = argv[1..];
 
-    if (args.len == 1 and std.mem.eql(u8, args[0], "help")) return out("{s}{s}", .{ short_help, long_help });
+    if (args.len == 1 and std.mem.eql(u8, args[0], "help"))
+        return out("{s}{s}", .{ short_help, long_help });
     var o = try parse(args);
     if (o.cmd == null) {
         if (o.help) return out("{s}", .{short_help});
-        if (o.words.items.len > 0) fail("'{s}' is not a command, see 'bookmark2 --help'", .{o.words.items[0]});
+        if (o.words.items.len > 0)
+            fail("'{s}' is not a command, see 'bookmark2 --help'", .{o.words.items[0]});
         out("{s}", .{short_help});
         std.process.exit(1);
     }
     const cmd = o.cmd.?;
+    for (o.seen.items) |f| {
+        if (!applies(cmd, f[0])) fail("{s} does not apply to {s}", .{ f[1], @tagName(cmd) });
+    }
     if (o.help) {
         for (cmd_help) |h| if (h[0] == cmd) return out("{s}", .{h[1]});
     }
@@ -196,22 +264,44 @@ fn parse(args: []const [:0]const u8) !Opts {
             try o.words.append(g_a, a);
             continue;
         }
-        const is = struct {
-            fn f(x: []const u8, long: []const u8, short: []const u8) bool {
-                return std.mem.eql(u8, x, long) or (short.len > 0 and std.mem.eql(u8, x, short));
+        var flag: ?Flag = null;
+        var takes = false;
+        for (flag_table) |e| {
+            if (std.mem.eql(u8, a, e[1]) or (e[2].len > 0 and std.mem.eql(u8, a, e[2]))) {
+                flag = e[0];
+                takes = e[3];
             }
-        }.f;
-        if (is(a, "--help", "-h")) o.help = true else if (is(a, "--json", "-j")) o.json = true else if (is(a, "--reverse", "-r")) o.reverse = true else if (is(a, "--yes", "-y")) o.yes = true else if (is(a, "--dry-run", "-n")) o.dry_run = true else {
+        }
+        const f = flag orelse fail("unknown option {s}, see 'bookmark2 --help'", .{a});
+        try o.seen.append(g_a, .{ f, a });
+        var v: []const u8 = "";
+        if (takes) {
             i += 1;
             if (i >= args.len) fail("{s} needs a value", .{a});
-            const v = args[i];
-            if (is(a, "--tag", "-t")) {
+            v = args[i];
+        }
+        switch (f) {
+            .help => o.help = true,
+            .data => o.data = v,
+            .json => o.json = true,
+            .reverse => o.reverse = true,
+            .yes => o.yes = true,
+            .dry_run => o.dry_run = true,
+            .tag => {
                 try o.tags.append(g_a, v);
                 o.tags_set = true;
-            } else if (is(a, "--add-tag", "")) try o.add_tags.append(g_a, v) else if (is(a, "--remove-tag", "")) try o.remove_tags.append(g_a, v) else if (is(a, "--data", "-d")) o.data = v else if (is(a, "--sort", "-s")) {
-                if (std.meta.stringToEnum(enum { created, title, url }, v) == null) fail("--sort takes created, title or url, not {s}", .{v});
+            },
+            .add_tag => try o.add_tags.append(g_a, v),
+            .remove_tag => try o.remove_tags.append(g_a, v),
+            .sort => {
+                if (std.meta.stringToEnum(enum { created, title, url }, v) == null)
+                    fail("--sort takes created, title or url, not {s}", .{v});
                 o.sort = v;
-            } else if (is(a, "--title", "")) o.title = v else if (is(a, "--note", "")) o.note = v else if (is(a, "--url", "")) o.url = v else if (is(a, "--created", "")) o.created = v else fail("unknown option {s}, see 'bookmark2 --help'", .{a});
+            },
+            .title => o.title = v,
+            .note => o.note = v,
+            .url => o.url = v,
+            .created => o.created = v,
         }
     }
     return o;
@@ -233,7 +323,8 @@ fn dataPath(flag: ?[]const u8) ![]const u8 {
     if (flag) |f| return expand(f);
     if (g_env.get("BOOKMARK2_DATA")) |e| if (e.len > 0) return expand(e);
     const cfg_home = if (g_env.get("XDG_CONFIG_HOME")) |x| (if (x.len > 0) x else null) else null;
-    const cfg = try std.fs.path.join(g_a, &.{ cfg_home orelse try std.fs.path.join(g_a, &.{ home(), ".config" }), "bookmark2", "config.edn" });
+    const cfg_dir = cfg_home orelse try std.fs.path.join(g_a, &.{ home(), ".config" });
+    const cfg = try std.fs.path.join(g_a, &.{ cfg_dir, "bookmark2", "config.edn" });
     if (Io.Dir.cwd().readFileAlloc(g_io, cfg, g_a, .limited(1 << 20))) |text| {
         if (std.mem.indexOf(u8, text, ":data \"")) |k| {
             const rest = text[k + 7 ..];
@@ -241,7 +332,8 @@ fn dataPath(flag: ?[]const u8) ![]const u8 {
         }
     } else |_| {}
     const data_home = if (g_env.get("XDG_DATA_HOME")) |x| (if (x.len > 0) x else null) else null;
-    return std.fs.path.join(g_a, &.{ data_home orelse try std.fs.path.join(g_a, &.{ home(), ".local", "share" }), "bookmark2", "data.rec" });
+    const data_dir = data_home orelse try std.fs.path.join(g_a, &.{ home(), ".local", "share" });
+    return std.fs.path.join(g_a, &.{ data_dir, "bookmark2", "data.rec" });
 }
 
 // ------------------------------------------------------------------ links
@@ -264,8 +356,10 @@ const Link = struct {
 const Db = struct { path: []const u8, text: []const u8, links: []Link };
 
 fn load(path: []const u8, create: bool) !Db {
-    const text = Io.Dir.cwd().readFileAlloc(g_io, path, g_a, .limited(256 << 20)) catch |e| switch (e) {
-        error.FileNotFound => if (create) "" else fail("no database at {s} (the first add creates it)", .{path}),
+    const read = Io.Dir.cwd().readFileAlloc(g_io, path, g_a, .limited(256 << 20));
+    const text = read catch |e| switch (e) {
+        error.FileNotFound => if (create) ""
+            else fail("no database at {s} (the first add creates it)", .{path}),
         else => fail("cannot read {s}: {s}", .{ path, @errorName(e) }),
     };
     const recs = rec.read(g_a, if (text.len == 0) header else text, path) catch
@@ -314,7 +408,8 @@ fn cleanTag(t: []const u8) !?[]const u8 {
 }
 
 fn under(t: []const u8, p: []const u8) bool {
-    return std.mem.eql(u8, t, p) or (std.mem.startsWith(u8, t, p) and t.len > p.len and t[p.len] == '/');
+    if (std.mem.eql(u8, t, p)) return true;
+    return std.mem.startsWith(u8, t, p) and t.len > p.len and t[p.len] == '/';
 }
 
 // ------------------------------------------------------------------ writing
@@ -327,15 +422,20 @@ fn commit(db: Db, text: []const u8, dry_run: bool, label: []const u8) !void {
         out("bookmark2: dry run, nothing written ({s})\n", .{label});
         return;
     }
-    const now = Io.Dir.cwd().readFileAlloc(g_io, db.path, g_a, .limited(256 << 20)) catch |e| switch (e) {
+    const read = Io.Dir.cwd().readFileAlloc(g_io, db.path, g_a, .limited(256 << 20));
+    const now = read catch |e| switch (e) {
         error.FileNotFound => "",
         else => fail("cannot read {s}: {s}", .{ db.path, @errorName(e) }),
     };
-    if (!std.mem.eql(u8, now, db.text)) fail("{s} changed on disk since it was read; nothing written", .{db.path});
-    if (std.fs.path.dirname(db.path)) |d| Io.Dir.cwd().createDirPath(g_io, d) catch |e| fail("cannot create {s}: {s}", .{ d, @errorName(e) });
+    if (!std.mem.eql(u8, now, db.text))
+        fail("{s} changed on disk since it was read; nothing written", .{db.path});
+    if (std.fs.path.dirname(db.path)) |d| Io.Dir.cwd().createDirPath(g_io, d) catch |e|
+        fail("cannot create {s}: {s}", .{ d, @errorName(e) });
     const tmp = try std.fmt.allocPrint(g_a, "{s}.tmp-bookmark2", .{db.path});
-    Io.Dir.cwd().writeFile(g_io, .{ .sub_path = tmp, .data = text }) catch |e| fail("cannot write {s}: {s}", .{ tmp, @errorName(e) });
-    Io.Dir.rename(Io.Dir.cwd(), tmp, Io.Dir.cwd(), db.path, g_io) catch |e| fail("cannot replace {s}: {s}", .{ db.path, @errorName(e) });
+    Io.Dir.cwd().writeFile(g_io, .{ .sub_path = tmp, .data = text }) catch |e|
+        fail("cannot write {s}: {s}", .{ tmp, @errorName(e) });
+    Io.Dir.rename(Io.Dir.cwd(), tmp, Io.Dir.cwd(), db.path, g_io) catch |e|
+        fail("cannot replace {s}: {s}", .{ db.path, @errorName(e) });
 }
 
 fn apply(db: Db, c: rec.Change) []const u8 {
@@ -369,8 +469,11 @@ fn nowStamp() ![]const u8 {
     var tm: Tm = undefined;
     _ = localtime_r(&t, &tm);
     return std.fmt.allocPrint(g_a, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}", .{
-        @as(u32, @intCast(tm.year + 1900)), @as(u32, @intCast(tm.mon + 1)), @as(u32, @intCast(tm.mday)),
-        @as(u32, @intCast(tm.hour)),        @as(u32, @intCast(tm.min)),
+        @as(u32, @intCast(tm.year + 1900)),
+        @as(u32, @intCast(tm.mon + 1)),
+        @as(u32, @intCast(tm.mday)),
+        @as(u32, @intCast(tm.hour)),
+        @as(u32, @intCast(tm.min)),
     });
 }
 
@@ -397,7 +500,10 @@ fn add(path: []const u8, o: *Opts) !void {
     checkUrl(url);
     const db = try load(path, true);
     if (find(db, url)) |d| fail("already saved: {s}", .{d.get("Title") orelse d.get("Url").?});
-    const title = if (o.words.items.len > 1) try std.mem.join(g_a, " ", o.words.items[1..]) else try fetchTitle(url);
+    const title = if (o.words.items.len > 1)
+        try std.mem.join(g_a, " ", o.words.items[1..])
+    else
+        try fetchTitle(url);
     var f: std.ArrayList(rec.Field) = .empty;
     try f.append(g_a, .{ .name = "Url", .value = url });
     if (title.len > 0) try f.append(g_a, .{ .name = "Title", .value = title });
@@ -417,6 +523,11 @@ fn add(path: []const u8, o: *Opts) !void {
     }
 }
 
+fn nonEmpty(v: ?[]const u8) ?[]const u8 {
+    const s = v orelse return null;
+    return if (s.len > 0) s else null;
+}
+
 fn edit(path: []const u8, o: *Opts) !void {
     const url = needUrl(o, "edit");
     const db = try load(path, false);
@@ -425,7 +536,8 @@ fn edit(path: []const u8, o: *Opts) !void {
         checkUrl(nu);
         if (find(db, nu)) |other| if (other.index != l.index) fail("already saved: {s}", .{nu});
     }
-    if (o.created) |c| if (!validStamp(c)) fail("--created takes YYYY-MM-DD or YYYY-MM-DDTHH:MM, not {s}", .{c});
+    if (o.created) |c| if (!validStamp(c))
+        fail("--created takes YYYY-MM-DD or YYYY-MM-DDTHH:MM, not {s}", .{c});
 
     // the tags after the change, in order
     var tags: std.ArrayList([]const u8) = .empty;
@@ -434,43 +546,47 @@ fn edit(path: []const u8, o: *Opts) !void {
     for (o.add_tags.items) |t| if (try cleanTag(t)) |c| try tags.append(g_a, c);
     var kept: std.ArrayList([]const u8) = .empty;
     outer: for (tags.items) |t| {
-        for (o.remove_tags.items) |r| if (std.mem.eql(u8, t, (try cleanTag(r)) orelse "")) continue :outer;
+        for (o.remove_tags.items) |r| {
+            if (std.mem.eql(u8, t, (try cleanTag(r)) orelse "")) continue :outer;
+        }
         for (kept.items) |k| if (std.mem.eql(u8, k, t)) continue :outer;
         try kept.append(g_a, t);
     }
 
     // rebuild in the record's own order; fields bookmark2 does not know are kept
     var f: std.ArrayList(rec.Field) = .empty;
+    // a new Title goes right after Url; a new Note before Created, else last
+    const new_title = if (l.get("Title") == null) nonEmpty(o.title) else null;
+    var new_note = if (l.get("Note") == null) nonEmpty(o.note) else null;
     var tags_done = false;
-    var seen_title = false;
-    var seen_note = false;
     var seen_created = false;
     for (l.fields) |fl| {
         const n = fl.name;
         if (std.mem.eql(u8, n, "Url")) {
             try f.append(g_a, .{ .name = n, .value = o.url orelse fl.value });
+            if (new_title) |v| try f.append(g_a, .{ .name = "Title", .value = v });
         } else if (std.mem.eql(u8, n, "Title")) {
-            seen_title = true;
             const v = o.title orelse fl.value;
             if (v.len > 0) try f.append(g_a, .{ .name = n, .value = v });
         } else if (std.mem.eql(u8, n, "Tag")) {
             if (!tags_done) for (kept.items) |t| try f.append(g_a, .{ .name = "Tag", .value = t });
             tags_done = true;
         } else if (std.mem.eql(u8, n, "Note")) {
-            seen_note = true;
             const v = o.note orelse fl.value;
             if (v.len > 0) try f.append(g_a, .{ .name = n, .value = v });
         } else if (std.mem.eql(u8, n, "Created")) {
             seen_created = true;
+            if (new_note) |v| try f.append(g_a, .{ .name = "Note", .value = v });
+            new_note = null;
             try f.append(g_a, .{ .name = n, .value = o.created orelse fl.value });
         } else try f.append(g_a, fl);
     }
-    if (!seen_title) if (o.title) |v| if (v.len > 0) try f.append(g_a, .{ .name = "Title", .value = v });
     if (!tags_done) for (kept.items) |t| try f.append(g_a, .{ .name = "Tag", .value = t });
-    if (!seen_note) if (o.note) |v| if (v.len > 0) try f.append(g_a, .{ .name = "Note", .value = v });
+    if (new_note) |v| try f.append(g_a, .{ .name = "Note", .value = v });
     if (!seen_created) if (o.created) |v| try f.append(g_a, .{ .name = "Created", .value = v });
 
-    try commit(db, apply(db, .{ .replace = .{ .index = l.index, .fields = f.items } }), o.dry_run, "edit");
+    const text = apply(db, .{ .replace = .{ .index = l.index, .fields = f.items } });
+    try commit(db, text, o.dry_run, "edit");
     if (!o.dry_run) out("Changed: {s}\n", .{o.url orelse l.get("Url").?});
 }
 
@@ -485,7 +601,8 @@ fn remove(path: []const u8, o: *Opts) !void {
         var r = Io.File.stdin().reader(g_io, &buf);
         const line = r.interface.takeDelimiter('\n') catch null;
         const ans = std.mem.trim(u8, line orelse "", " \r\t");
-        if (!(std.ascii.eqlIgnoreCase(ans, "y") or std.ascii.eqlIgnoreCase(ans, "yes"))) fail("not deleted", .{});
+        const yes = std.ascii.eqlIgnoreCase(ans, "y") or std.ascii.eqlIgnoreCase(ans, "yes");
+        if (!yes) fail("not deleted", .{});
     }
     try commit(db, apply(db, .{ .remove = l.index }), o.dry_run, "rm");
     if (!o.dry_run) out("Deleted: {s}\n", .{name});
@@ -546,7 +663,8 @@ fn list(path: []const u8, tag: ?[]const u8, o: *Opts) !void {
         try wr.writeAll("]\n");
     } else for (links.items) |l| {
         const c = l.get("Created");
-        try wr.print("{s}\t{s}\t{s}\t", .{ if (c) |s| s[0..@min(10, s.len)] else "-", l.get("Url").?, l.get("Title") orelse "" });
+        const day = if (c) |s| s[0..@min(10, s.len)] else "-";
+        try wr.print("{s}\t{s}\t{s}\t", .{ day, l.get("Url").?, l.get("Title") orelse "" });
         for (try l.tags(), 0..) |t, i| try wr.print("{s}{s}", .{ if (i > 0) ", " else "", t });
         try wr.writeAll("\n");
     }
@@ -608,7 +726,10 @@ fn fetchTitle(url: []const u8) ![]const u8 {
         break :blk u[k + 1 ..];
     };
     const r = std.process.run(g_a, g_io, .{
-        .argv = &.{ "curl", "-sL", "--max-time", "8", "--max-filesize", "2000000", "-A", "Mozilla/5.0 bookmark2", url },
+        .argv = &.{
+            "curl", "-sL", "--max-time", "8", "--max-filesize", "2000000",
+            "-A", "Mozilla/5.0 bookmark2", url,
+        },
         .stdout_limit = .limited(4 << 20),
         .stderr_limit = .limited(1 << 16),
     }) catch return fallback;
@@ -628,9 +749,52 @@ fn fetchTitle(url: []const u8) ![]const u8 {
         ws = false;
         try t.append(g_a, ch);
     }
-    var res = t.items;
-    inline for (.{ .{ "&amp;", "&" }, .{ "&lt;", "<" }, .{ "&gt;", ">" }, .{ "&quot;", "\"" }, .{ "&#39;", "'" }, .{ "&#x27;", "'" } }) |p| {
-        res = try std.mem.replaceOwned(u8, g_a, res, p[0], p[1]);
-    }
+    const res = try decodeEntities(t.items);
     return if (res.len > 0) res else fallback;
+}
+
+const named_entities = [_]struct { []const u8, []const u8 }{
+    .{ "amp", "&" },
+    .{ "lt", "<" },
+    .{ "gt", ">" },
+    .{ "quot", "\"" },
+    .{ "apos", "'" },
+    .{ "nbsp", " " },
+};
+
+/// HTML entities to text: the named ones above, &#NNN; and &#xHH; as UTF-8.
+/// An entity it does not know stays as written.
+fn decodeEntities(s: []const u8) ![]const u8 {
+    var r: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < s.len) {
+        if (s[i] == '&') {
+            if (std.mem.indexOfScalarPos(u8, s, i + 1, ';')) |semi| {
+                if (try entity(&r, s[i + 1 .. semi])) {
+                    i = semi + 1;
+                    continue;
+                }
+            }
+        }
+        try r.append(g_a, s[i]);
+        i += 1;
+    }
+    return r.items;
+}
+
+fn entity(r: *std.ArrayList(u8), name: []const u8) !bool {
+    if (name.len > 1 and name[0] == '#') {
+        const hex = name[1] == 'x' or name[1] == 'X';
+        const digits = if (hex) name[2..] else name[1..];
+        const cp = std.fmt.parseInt(u21, digits, if (hex) 16 else 10) catch return false;
+        var buf: [4]u8 = undefined;
+        const n = std.unicode.utf8Encode(cp, &buf) catch return false;
+        try r.appendSlice(g_a, buf[0..n]);
+        return true;
+    }
+    for (named_entities) |e| if (std.mem.eql(u8, name, e[0])) {
+        try r.appendSlice(g_a, e[1]);
+        return true;
+    };
+    return false;
 }

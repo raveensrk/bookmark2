@@ -22,7 +22,7 @@ ok "add cleans and dedupes tags" '[ "$("$B" show demo.example/a | grep -c "^Tag:
 ok "add writes Created" '"$B" show demo.example/a | grep -Eq "^Created: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"'
 cp "$here/examples/data.rec" r.rec
 recins -t Link -f Url -v https://demo.example/a -f Title -v "Demo A" -f Tag -v Tools/Demo \
-  -f Created -v "$(sed -n 's/^Created: //p' t.rec)" r.rec
+  -f Created -v "$(tail -1 t.rec | sed 's/^Created: //')" r.rec
 ok "add bytes match recins" 'cmp r.rec t.rec'
 ok "duplicate refused" '! "$B" add http://www.demo.example/a/#top'
 ok "list puts the newest first" '"$B" list | head -1 | grep -q demo.example/a'
@@ -30,7 +30,7 @@ ok "list -t filters below a tag" '[ "$("$B" list -t Tools | wc -l)" -eq 1 ]'
 ok "json parses" '"$B" list -j | python3 -m json.tool'
 "$B" edit demo.example/a --remove-tag Tools/Demo --add-tag Read --created 2020-01-02T03:04 >/dev/null
 ok "edit moves tags and date" '"$B" show demo.example/a | grep -q "^Tag: Read$" && "$B" show demo.example/a | grep -q "^Created: 2020-01-02T03:04$"'
-ok "dated sorts before undated" '"$B" list | head -1 | grep -q demo.example/a'
+ok "dated sorts before undated" '"$B" list | grep -n . | grep demo.example/a | cut -d: -f1 | { read -r n; [ "$n" -lt "$("$B" list | grep -n neovim.io | cut -d: -f1)" ]; }'
 ok "bad --created refused" '! "$B" edit demo.example/a --created yesterday'
 cp t.rec before.rec
 ok "dry run writes nothing" '"$B" rm demo.example/a -n && cmp t.rec before.rec'
@@ -39,5 +39,28 @@ ok "rm -y deletes" '"$B" rm demo.example/a -y && ! "$B" show demo.example/a'
 ok "file passes recfix" 'recfix t.rec'
 ok "first add creates file and folders" '"$B" -d new/sub/x.rec add https://demo.example/b B && recfix new/sub/x.rec'
 ok "missing URL exits 1" '! "$B" edit'
+ok "unused option refused" '! "$B" list --title x 2>err && grep -qx "bookmark2: --title does not apply to list" err'
+ok "rm refuses -t" '! "$B" rm demo.example/b -t x'
+ok "global options pass" '"$B" list -d t.rec -j >/dev/null'
+printf '<html><head><title>One &#8211; Two &#x2014; Three &amp; Four</title></head>' > page.html
+"$B" add "file://$tmp/page.html" >/dev/null
+ok "numeric entities decode" '"$B" show "file://$tmp/page.html" | grep -qx "Title: One – Two — Three & Four"'
+"$B" add https://demo.example/c C --note "" >/dev/null
+recins -t Link -f Url -v https://demo.example/n -f Tag -v X -f Created -v 2026-03-04T05:06 t.rec
+"$B" edit demo.example/n --note "new note" --title "New title" >/dev/null
+ok "new Title after Url, new Note before Created" '[ "$("$B" show demo.example/n | cut -d: -f1 | tr "\n" " ")" = "Url Title Tag Note Created " ]'
+recins -t Link -f Url -v https://demo.example/m -f Tag -v X t.rec
+"$B" edit demo.example/m --note last >/dev/null
+ok "new Note last without Created" '"$B" show demo.example/m | tail -1 | grep -qx "Note: last"'
+# changed on disk: rm waits on a FIFO, the file changes, then it gets "y"
+mkfifo ans
+"$B" rm demo.example/n <ans >/dev/null 2>&1 & pid=$!
+exec 3>ans
+sleep 0.5
+printf '\nUrl: https://demo.example/late\n' >> t.rec
+cp t.rec changed.rec
+echo y >&3; exec 3>&-
+wait "$pid"; rc=$?
+ok "changed on disk refused" '[ "$rc" = 1 ] && cmp t.rec changed.rec && grep -q demo.example/late t.rec && grep -q demo.example/n t.rec'
 echo "$fails failed"
 [ "$fails" = 0 ]

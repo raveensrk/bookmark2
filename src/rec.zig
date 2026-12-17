@@ -33,11 +33,34 @@ extern fn rec_record_num_fields(record: Ptr) usize;
 extern fn rec_field_new(name: [*:0]const u8, value: [*:0]const u8) Ptr;
 extern fn rec_field_name(field: Ptr) ?[*:0]const u8;
 extern fn rec_field_value(field: Ptr) ?[*:0]const u8;
-extern fn rec_db_insert(db: Ptr, type_: [*:0]const u8, index: ?[*]usize, sex: Ptr, fast: ?[*:0]const u8, random: usize, password: ?[*:0]const u8, record: Ptr, flags: c_int) bool;
-extern fn rec_db_delete(db: Ptr, type_: [*:0]const u8, index: ?[*]usize, sex: Ptr, fast: ?[*:0]const u8, random: usize, flags: c_int) bool;
+extern fn rec_db_insert(
+    db: Ptr,
+    type_: [*:0]const u8,
+    index: ?[*]usize,
+    sex: Ptr,
+    fast: ?[*:0]const u8,
+    random: usize,
+    password: ?[*:0]const u8,
+    record: Ptr,
+    flags: c_int,
+) bool;
+extern fn rec_db_delete(
+    db: Ptr,
+    type_: [*:0]const u8,
+    index: ?[*]usize,
+    sex: Ptr,
+    fast: ?[*:0]const u8,
+    random: usize,
+    flags: c_int,
+) bool;
 extern fn rec_buf_new(data: *?[*:0]u8, size: *usize) Ptr;
 extern fn rec_buf_close(buf: Ptr) void;
-extern fn rec_int_check_db(db: Ptr, check_descriptors: bool, remote_descriptors: bool, errors: Ptr) c_int;
+extern fn rec_int_check_db(
+    db: Ptr,
+    check_descriptors: bool,
+    remote_descriptors: bool,
+    errors: Ptr,
+) c_int;
 extern fn free(p: ?*anyopaque) void;
 
 // rec.h: MSET_RECORD and MSET_FIELD are both 1 in their own msets
@@ -52,8 +75,9 @@ pub const Record = []Field;
 
 pub const Error = error{ Parse, Refused, Integrity, OutOfMemory };
 
-/// The message behind the last Error.Integrity.
+/// The message behind the last Error.Integrity, cut to message_buf's size.
 pub var last_message: []const u8 = "";
+var message_buf: [4096]u8 = undefined;
 
 var started = false;
 
@@ -100,7 +124,8 @@ fn new_record(a: std.mem.Allocator, fields: []const Field) Error!Ptr {
     const record = rec_record_new();
     const m = rec_record_mset(record);
     for (fields) |f| {
-        const field = rec_field_new(try a.dupeSentinel(u8, f.name, 0), try a.dupeSentinel(u8, f.value, 0));
+        const name = try a.dupeSentinel(u8, f.name, 0);
+        const field = rec_field_new(name, try a.dupeSentinel(u8, f.value, 0));
         _ = rec_mset_append(m, mset_field, field, 0);
     }
     return record;
@@ -116,7 +141,10 @@ fn integrity(db: Ptr) c_int {
     const buf = rec_buf_new(&data, &size);
     const n = rec_int_check_db(db, true, false, buf);
     rec_buf_close(buf);
-    last_message = std.heap.page_allocator.dupe(u8, take(data)) catch "";
+    const m = take(data);
+    const len = @min(m.len, message_buf.len);
+    @memcpy(message_buf[0..len], m[0..len]);
+    last_message = message_buf[0..len];
     free(data);
     return n;
 }
@@ -129,17 +157,26 @@ pub const Change = union(enum) {
 
 /// The text after one change, written by librec. Refuses a change that
 /// leaves more integrity errors than the file had.
-pub fn change(a: std.mem.Allocator, text: []const u8, source: []const u8, c: Change) Error![]const u8 {
+pub fn change(
+    a: std.mem.Allocator,
+    text: []const u8,
+    source: []const u8,
+    c: Change,
+) Error![]const u8 {
     const db = try db_of(a, text, source);
     defer rec_db_destroy(db);
     const before = integrity(db);
     var idx = [4]usize{ 0, 0, no_index, no_index };
     const ok = switch (c) {
-        .append => |f| rec_db_insert(db, record_type, null, null, null, 0, null, try new_record(a, f), 0),
+        .append => |f| blk: {
+            const r = try new_record(a, f);
+            break :blk rec_db_insert(db, record_type, null, null, null, 0, null, r, 0);
+        },
         .replace => |r| blk: {
             idx[0] = r.index;
             idx[1] = r.index;
-            break :blk rec_db_insert(db, record_type, &idx, null, null, 0, null, try new_record(a, r.fields), 0);
+            const nr = try new_record(a, r.fields);
+            break :blk rec_db_insert(db, record_type, &idx, null, null, 0, null, nr, 0);
         },
         .remove => |i| blk: {
             idx[0] = i;
