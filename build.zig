@@ -21,5 +21,8 @@ pub fn build(b: *std.Build) void {
 
     const t = b.addSystemCommand(&.{ "bash", "test/cli_test.sh" });
     t.addArtifactArg(exe);
-    b.step("test", "run the CLI tests on temp files").dependOn(&t.step);
+    // test also installs, so zig-out never lags a passing test
+    const ts = b.step("test", "run the CLI tests on temp files");
+    ts.dependOn(&t.step);
+    ts.dependOn(b.getInstallStep());
 }
