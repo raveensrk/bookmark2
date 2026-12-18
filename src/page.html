@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>bookmark2</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#121417;--panel:#1a1d22;--line:#2a2f36;--fg:#e6e8eb;--dim:#8b939e;--acc:#5aa9ff;--tag:#24303d;--red:#ff6b6b;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--fg);display:grid;grid-template-columns:220px 1fr;height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto}
+aside h1{font-size:15px;margin:0 0 14px}aside h2{font-size:11px;text-transform:uppercase;color:var(--dim);margin:16px 0 6px;letter-spacing:.05em}
+.nav a{display:flex;justify-content:space-between;padding:5px 8px;border-radius:6px;color:var(--fg);text-decoration:none}
+.nav a.on{background:var(--tag);color:var(--acc)}.nav a span{color:var(--dim)}
+main{display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+input,textarea{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit}
+header input{flex:1}button{background:var(--acc);color:#000;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line);font-weight:400}button.del{background:transparent;color:var(--red);border:1px solid #5a2a2a}
+button.del.sure{background:var(--red);color:#000}
+.list{overflow:auto;flex:1}.row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.row:hover{background:#171a1f}.row .t a{color:var(--fg);font-weight:600;text-decoration:none}.row .u{color:var(--dim);font-size:12px;word-break:break-all}
+.row .tags span{background:var(--tag);color:var(--acc);font-size:11px;padding:1px 7px;border-radius:10px;margin-right:4px}
+.row .d{color:var(--dim);font-size:12px;text-align:right}.row .acts{opacity:0}.row:hover .acts{opacity:1}
+.acts button{padding:3px 9px;font-size:12px}
+.edit{background:var(--panel);border:1px solid var(--acc);border-radius:8px;margin:10px 16px;padding:14px;display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center}
+.edit label{color:var(--dim);font-size:12px}.edit .btns{grid-column:2;display:flex;gap:8px;justify-content:flex-end}
+.stale{background:#3a2f12;color:#ffd166;padding:8px 16px;font-size:13px;border-bottom:1px solid #5a4a1a}
+.stale a{color:inherit}.err{background:#3a1616;color:#ffb3b3;border-bottom-color:#5a2a2a}
+footer{padding:6px 16px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+.empty{padding:24px 16px;color:var(--dim)}
+#keys{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center}
+#keys div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 22px}
+#keys td{padding:3px 10px}#keys td:first-child{color:var(--acc);font-family:monospace}
+[hidden]{display:none!important}
+</style></head><body>
+<aside><h1>🔖 bookmark2</h1><div class="nav" id="top"></div><h2>Tags</h2><div class="nav" id="tags"></div></aside>
+<main>
+<header><input id="q" placeholder="Search title, URL, note, tag…  ( / )"><button id="addbtn">+ Add link</button></header>
+<div id="bar" class="stale" hidden></div>
+<div class="list" id="list"></div>
+<footer id="foot"></footer>
+</main>
+<div id="keys" hidden><div><table>
+<tr><td>/</td><td>search</td></tr><tr><td>a</td><td>add a link</td></tr>
+<tr><td>Esc</td><td>cancel the edit, close this help</td></tr><tr><td>⌘↵ Ctrl↵</td><td>save</td></tr>
+<tr><td>?</td><td>this help</td></tr></table></div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let data = {links: [], version: "", path: ""}, view = "", editing = null; // editing: url, or "" for a new link
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const under = (t, p) => t === p || t.startsWith(p + "/");
+const href = u => /^(https?|ftp|file):/i.test(u) ? u : "#";
+const bare = u => u.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+const day = c => c ? new Date(c.slice(0, 10) + "T00:00").toLocaleDateString("en-GB", {day: "2-digit", month: "short", year: "numeric"}) : "—";
+
+function bar(html, err) { const b = $("bar"); b.hidden = !html; b.className = err ? "stale err" : "stale"; b.innerHTML = html || ""; }
+
+async function api(method, body) {
+  const r = await fetch("/api/links", method === "GET" ? {} : {method, headers: {"content-type": "application/json"}, body: JSON.stringify({...body, version: data.version})});
+  const j = await r.json().catch(() => ({error: "bad reply " + r.status}));
+  if (r.status === 409) { bar('⚠ The file changed on disk since this page loaded. Your save was not written. <a href="">Reload</a>'); return false; }
+  if (!r.ok) { bar(esc(j.error), true); return false; }
+  data = j; editing = null; bar(""); render(); return true;
+}
+
+function counts() {
+  const c = {};
+  for (const l of data.links) {
+    const seen = new Set();
+    for (const t of l.tags) { const p = t.split("/"); for (let i = 1; i <= p.length; i++) seen.add(p.slice(0, i).join("/")); }
+    for (const t of seen) c[t] = (c[t] || 0) + 1;
+  }
+  return c;
+}
+
+function navLink(key, label, n, depth) {
+  return `<a href="#" data-v="${esc(key)}" class="${view === key ? "on" : ""}" style="padding-left:${8 + depth * 14}px">${esc(label)} <span>${n}</span></a>`;
+}
+
+function render() {
+  const c = counts();
+  $("top").innerHTML = navLink("", "All links", data.links.length, 0) + navLink("To Read", "To Read", c["To Read"] || 0, 0);
+  $("tags").innerHTML = Object.keys(c).sort((a, b) => a.localeCompare(b)).filter(t => t !== "To Read")
+    .map(t => { const p = t.split("/"); return navLink(t, p[p.length - 1], c[t], p.length - 1); }).join("");
+  const q = $("q").value.toLowerCase();
+  const rows = data.links.filter(l => (!view || l.tags.some(t => under(t, view))) &&
+    (!q || [l.title, l.url, l.note, ...l.tags].some(s => (s || "").toLowerCase().includes(q))));
+  let h = editing === "" ? form({url: "", title: "", tags: view ? [view] : [], note: ""}) : "";
+  for (const l of rows) h += editing === l.url ? form(l) : `<div class="row"><div>
+    <div class="t"><a href="${esc(href(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.title || l.url)}</a></div>
+    <div class="u">${esc(bare(l.url))}${l.note ? " — <i>" + esc(l.note) + "</i>" : ""}</div>
+    <div class="tags">${l.tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
+    <div class="d">${day(l.created)}<div class="acts"><button class="ghost" data-edit="${esc(l.url)}">Edit</button></div></div></div>`;
+  $("list").innerHTML = h || '<div class="empty">No links here.</div>';
+  $("foot").textContent = `${location.protocol}//bookmark2.localhost:${location.port} · ${data.path} · newest first · ? for keys`;
+  const f = $("list").querySelector(".edit input"); if (f) f.focus();
+}
+
+function form(l) {
+  const isNew = editing === "";
+  return `<form class="edit" id="ef">
+    <label>URL</label><input name="url" value="${esc(l.url)}" required>
+    <label>Title</label><input name="title" value="${esc(l.title)}" placeholder="left empty: fetched from the page">
+    <label>Tags</label><input name="tags" value="${esc(l.tags.join(", "))}" placeholder="comma separated; empty on add: To Read">
+    <label>Note</label><textarea name="note" rows="2">${esc(l.note)}</textarea>
+    <div class="btns">${isNew ? "" : '<button type="button" class="del" id="del">Delete</button>'}
+    <button type="button" class="ghost" id="cancel">Cancel (Esc)</button><button type="submit">Save (⌘↵)</button></div></form>`;
+}
+
+function save() {
+  const f = $("ef"); if (!f) return;
+  const v = {url: f.url.value.trim(), title: f.title.value.trim(), note: f.note.value.trim(),
+    tags: f.tags.value.split(",").map(s => s.trim()).filter(Boolean)};
+  if (!v.url) return f.url.focus();
+  api(editing === "" ? "POST" : "PUT", editing === "" ? v : {...v, old: editing});
+}
+
+$("list").addEventListener("click", e => {
+  const t = e.target;
+  if (t.dataset.edit !== undefined) { editing = t.dataset.edit; render(); }
+  else if (t.id === "cancel") { editing = null; render(); }
+  else if (t.id === "del") {
+    if (!t.classList.contains("sure")) { t.classList.add("sure"); t.textContent = "Really delete?"; }
+    else api("DELETE", {url: editing});
+  }
+});
+$("list").addEventListener("submit", e => { e.preventDefault(); save(); });
+document.querySelector("aside").addEventListener("click", e => {
+  const a = e.target.closest("a[data-v]"); if (!a) return;
+  e.preventDefault(); view = a.dataset.v; render();
+});
+$("q").addEventListener("input", render);
+$("addbtn").addEventListener("click", () => { editing = ""; render(); });
+document.addEventListener("keydown", e => {
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (e.key === "Escape") {
+    if (!$("keys").hidden) $("keys").hidden = true;
+    else if (editing !== null) { editing = null; render(); }
+    else if (typing) document.activeElement.blur();
+  } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+  else if (typing) return;
+  else if (e.key === "/") { e.preventDefault(); $("q").focus(); }
+  else if (e.key === "a") { e.preventDefault(); editing = ""; render(); }
+  else if (e.key === "?") $("keys").hidden = !$("keys").hidden;
+});
+api("GET");
+</script>
+</body></html>

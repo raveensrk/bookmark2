@@ -11,10 +11,14 @@
   <rect x="300" y="20" width="160" height="50" rx="25" fill="#2c313a" stroke="#e5c07b" stroke-width="2"/>
   <text x="380" y="50" fill="#e5c07b" text-anchor="middle">You, in a terminal</text>
 
+  <!-- the browser -->
+  <rect x="40" y="20" width="180" height="50" rx="25" fill="#2c313a" stroke="#e5c07b" stroke-width="2"/>
+  <text x="130" y="50" fill="#e5c07b" text-anchor="middle">You, in a browser</text>
+
   <!-- the CLI -->
   <rect x="270" y="130" width="220" height="70" rx="8" fill="#2c313a" stroke="#61afef" stroke-width="2"/>
   <text x="380" y="160" fill="#61afef" text-anchor="middle" font-weight="bold">bookmark2</text>
-  <text x="380" y="182" fill="#abb2bf" text-anchor="middle" font-size="13">command line (Zig)</text>
+  <text x="380" y="182" fill="#abb2bf" text-anchor="middle" font-size="13">command line, web page (Zig)</text>
 
   <!-- librec -->
   <rect x="60" y="270" width="200" height="60" rx="8" fill="#2c313a" stroke="#c678dd" stroke-width="2"/>
@@ -40,6 +44,7 @@
 
   <g stroke="#9aa4b2" stroke-width="2" fill="none" marker-end="url(#arrow)">
     <line x1="380" y1="70" x2="380" y2="128"/>
+    <line x1="160" y1="70" x2="290" y2="128"/>
     <line x1="320" y1="200" x2="190" y2="268"/>
     <line x1="440" y1="200" x2="570" y2="268"/>
     <polyline points="270,185 30,185 30,382 58,382"/>
@@ -48,6 +53,7 @@
   </g>
   <g fill="#9aa4b2" font-size="12">
     <text x="390" y="104">commands</text>
+    <text x="70" y="104">HTTP, 127.0.0.1 only</text>
     <text x="200" y="228">parse, change</text>
     <text x="512" y="228">fetch title</text>
     <text x="38" y="178">read, write</text>

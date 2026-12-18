@@ -14,13 +14,19 @@ librec. Nobody's personal data lives in this repo; only
 ## Layout
 
 - [`src/main.zig`](src/main.zig) - the command line: arguments, finding the
-  database, add, list, read, show, edit, rm, the help, the title fetch.
+  database, add, list, read, show, edit, rm, serve (the local HTTP server and
+  its JSON API), the help, the title fetch.
+- [`src/page.html`](src/page.html) - the web page `serve` sends, embedded in
+  the binary; plain HTML, CSS and JavaScript, no framework.
 - [`src/rec.zig`](src/rec.zig) - GNU librec, declared by hand as `extern fn`
   (Zig 0.17 has no `@cImport`), and the one read and one change path.
 - [`build.zig`](build.zig) - the binary, linked to the system's librec;
   `-Dlibrec-dir=DIR` when it is elsewhere.
 - [`test/cli_test.sh`](test/cli_test.sh) - acts out every command on temp
-  files; `zig build test` runs it.
+  files, and runs [`test/serve_test.sh`](test/serve_test.sh), which drives
+  `serve` with curl; `zig build test` runs both.
+- [`launchd/bookmark2.serve.plist`](launchd/bookmark2.serve.plist) - the
+  launchd agent template that `install.sh --launchd` fills in.
 - [`script/backfill_created`](script/backfill_created) - dates old links from
   git history.
 - [`install.sh`](install.sh) - builds and installs the binary and the
@@ -36,7 +42,10 @@ librec. Nobody's personal data lives in this repo; only
 - An extern declaration must match `rec.h` (recutils 1.9) exactly.
 - Every write is a change on the text read, refused when the file changed on
   disk since, and lands with one rename. A write that adds librec integrity
-  errors is refused.
+  errors is refused. `serve` writes through the same add, edit and rm code.
+- `serve` binds 127.0.0.1 only, serves only Host `bookmark2.localhost`,
+  `localhost` or `127.0.0.1` with its port, and takes a write only with the
+  Origin of the page; a stale page version gets 409.
 - Every command takes `-h`; writes take `--dry-run`; `rm` asks unless `-y`.
 - Docs are doc zero: `README.md`, `ARCHITECTURE.svg` and the manpage. A change
   to a command or option updates `bookmark2.1` and the help text in the same

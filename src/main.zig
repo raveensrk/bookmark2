@@ -30,6 +30,7 @@ const short_help =
     \\  bookmark2 show URL [-j]                     print one link, every field
     \\  bookmark2 edit URL [options]                change a link
     \\  bookmark2 rm URL [-y]                       delete a link
+    \\  bookmark2 serve [-p PORT]                   web page, http://bookmark2.localhost:8787/
     \\  bookmark2 help                              long help
     \\
     \\Options:
@@ -65,6 +66,14 @@ const long_help =
     \\                      Mark a link read:
     \\                        bookmark2 edit URL --remove-tag "To Read" --add-tag Read
     \\  rm URL              asks "Are you sure?"; -y, --yes skips the question.
+    \\  serve               a web page to add, edit and delete links, on
+    \\                      http://bookmark2.localhost:8787/ until Ctrl-C;
+    \\                      -p, --port PORT. Listens on 127.0.0.1 only. Only
+    \\                      Host bookmark2.localhost, localhost or 127.0.0.1
+    \\                      with PORT is served, and a write needs the Origin
+    \\                      the page was loaded from. A save
+    \\                      is refused when the file changed since the page
+    \\                      loaded it.
     \\
     \\  -d and -h work on every command; any other option a command does not
     \\  take is refused, e.g. "bookmark2: --title does not apply to list".
@@ -96,6 +105,7 @@ const long_help =
     \\  reads, writes   the database
     \\  reads           ~/.config/bookmark2/config.edn (only :data "FILE")
     \\  runs            curl, to fetch a page title on add with no title
+    \\  listens         127.0.0.1:PORT, only while serve runs
     \\
     \\EXIT CODES
     \\  0  ok, or help
@@ -103,7 +113,7 @@ const long_help =
     \\
 ;
 
-const Cmd = enum { add, list, read, show, edit, rm };
+const Cmd = enum { add, list, read, show, edit, rm, serve };
 
 const cmd_help = [_]struct { Cmd, []const u8 }{
     .{ .add, "bookmark2 add URL [TITLE...] [-t TAG]... [--note TEXT] [-n]\n" ++
@@ -124,6 +134,10 @@ const cmd_help = [_]struct { Cmd, []const u8 }{
         "  bookmark2 edit https://ziglang.org --remove-tag \"To Read\" --add-tag Read\n" },
     .{ .rm, "bookmark2 rm URL [-y] [-n]\n  delete a link; asks first unless -y\n\n" ++
         "Example:\n  bookmark2 rm https://ziglang.org -y\n" },
+    .{ .serve, "bookmark2 serve [-p PORT]\n" ++
+        "  a web page for your links on http://bookmark2.localhost:PORT/ (default 8787),\n" ++
+        "  in the foreground until Ctrl-C\n\n" ++
+        "Example:\n  bookmark2 serve -p 8787\n" },
 };
 
 const Flag = enum {
@@ -142,6 +156,7 @@ const Flag = enum {
     url,
     created,
     fetch_title,
+    port,
 };
 
 /// Every flag: its long and short spelling, and whether it takes a value.
@@ -161,6 +176,7 @@ const flag_table = [_]struct { Flag, []const u8, []const u8, bool }{
     .{ .url, "--url", "", true },
     .{ .created, "--created", "", true },
     .{ .fetch_title, "--fetch-title", "", false },
+    .{ .port, "--port", "-p", true },
 };
 
 /// The flags each command takes, besides --data and --help.
@@ -175,6 +191,7 @@ fn applies(cmd: Cmd, f: Flag) bool {
             .created, .dry_run, .fetch_title,
         },
         .rm => &.{ .yes, .dry_run },
+        .serve => &.{.port},
     };
     return std.mem.indexOfScalar(Flag, ok, f) != null;
 }
@@ -198,6 +215,7 @@ const Opts = struct {
     fetch_title: bool = false,
     yes: bool = false,
     dry_run: bool = false,
+    port: u16 = 8787,
     seen: std.ArrayList(struct { Flag, []const u8 }) = .empty,
 };
 
@@ -220,12 +238,15 @@ fn prompt(comptime fmt: []const u8, args: anytype) void {
     w.interface.flush() catch {};
 }
 
-fn fail(comptime fmt: []const u8, args: anytype) noreturn {
-    var buf: [1024]u8 = undefined;
-    var w = Io.File.stderr().writerStreaming(g_io, &buf);
-    w.interface.print("bookmark2: " ++ fmt ++ "\n", args) catch {};
-    w.interface.flush() catch {};
-    std.process.exit(1);
+/// The message of the last error.Fail.
+var g_msg: []const u8 = "";
+var msg_buf: [4096]u8 = undefined;
+
+/// Records a message for the caller to show: main prints it and exits 1,
+/// serve sends it back to the page.
+fn fail(comptime fmt: []const u8, args: anytype) error{Fail} {
+    g_msg = std.fmt.bufPrint(&msg_buf, fmt, args) catch msg_buf[0..];
+    return error.Fail;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -233,7 +254,17 @@ pub fn main(init: std.process.Init) !void {
     g_a = init.arena.allocator();
     g_env = init.environ_map;
     const argv = try init.minimal.args.toSlice(g_a);
-    const args = argv[1..];
+    run(argv[1..]) catch |e| {
+        if (e != error.Fail) g_msg = @errorName(e);
+        var buf: [1024]u8 = undefined;
+        var w = Io.File.stderr().writerStreaming(g_io, &buf);
+        w.interface.print("bookmark2: {s}\n", .{g_msg}) catch {};
+        w.interface.flush() catch {};
+        std.process.exit(1);
+    };
+}
+
+fn run(args: []const [:0]const u8) !void {
 
     if (args.len == 1 and std.mem.eql(u8, args[0], "help"))
         return out("{s}{s}", .{ short_help, long_help });
@@ -241,19 +272,19 @@ pub fn main(init: std.process.Init) !void {
     if (o.cmd == null) {
         if (o.help) return out("{s}", .{short_help});
         if (o.words.items.len > 0)
-            fail("'{s}' is not a command, see 'bookmark2 --help'", .{o.words.items[0]});
+            return fail("'{s}' is not a command, see 'bookmark2 --help'", .{o.words.items[0]});
         out("{s}", .{short_help});
         std.process.exit(1);
     }
     const cmd = o.cmd.?;
     for (o.seen.items) |f| {
-        if (!applies(cmd, f[0])) fail("{s} does not apply to {s}", .{ f[1], @tagName(cmd) });
+        if (!applies(cmd, f[0])) return fail("{s} does not apply to {s}", .{ f[1], @tagName(cmd) });
     }
     if (o.help) {
         for (cmd_help) |h| if (h[0] == cmd) return out("usage: {s}", .{h[1]});
     }
     if ((cmd == .list or cmd == .read) and o.words.items.len > 0)
-        fail("unexpected argument '{s}', see 'bookmark2 {s} --help'", .{ o.words.items[0], @tagName(cmd) });
+        return fail("unexpected argument '{s}', see 'bookmark2 {s} --help'", .{ o.words.items[0], @tagName(cmd) });
     const path = try dataPath(o.data);
     switch (cmd) {
         .add => try add(path, &o),
@@ -262,6 +293,7 @@ pub fn main(init: std.process.Init) !void {
         .show => try show(path, &o),
         .edit => try edit(path, &o),
         .rm => try remove(path, &o),
+        .serve => try serve(path, o.port),
     }
 }
 
@@ -290,12 +322,12 @@ fn parse(args: []const [:0]const u8) !Opts {
                 takes = e[3];
             }
         }
-        const f = flag orelse fail("unknown option {s}, see 'bookmark2 --help'", .{a});
+        const f = flag orelse return fail("unknown option {s}, see 'bookmark2 --help'", .{a});
         try o.seen.append(g_a, .{ f, a });
         var v: []const u8 = "";
         if (takes) {
             i += 1;
-            if (i >= args.len) fail("{s} needs a value", .{a});
+            if (i >= args.len) return fail("{s} needs a value", .{a});
             v = args[i];
         }
         switch (f) {
@@ -313,7 +345,7 @@ fn parse(args: []const [:0]const u8) !Opts {
             .remove_tag => try o.remove_tags.append(g_a, v),
             .sort => {
                 if (std.meta.stringToEnum(enum { created, title, url }, v) == null)
-                    fail("--sort takes created, title or url, not {s}", .{v});
+                    return fail("--sort takes created, title or url, not {s}", .{v});
                 o.sort = v;
             },
             .title => o.title = v,
@@ -321,6 +353,8 @@ fn parse(args: []const [:0]const u8) !Opts {
             .url => o.url = v,
             .created => o.created = v,
             .fetch_title => o.fetch_title = true,
+            .port => o.port = std.fmt.parseInt(u16, v, 10) catch
+                return fail("--port takes a number from 1 to 65535, not {s}", .{v}),
         }
     }
     return o;
@@ -378,11 +412,11 @@ fn load(path: []const u8, create: bool) !Db {
     const read = Io.Dir.cwd().readFileAlloc(g_io, path, g_a, .limited(256 << 20));
     const text = read catch |e| switch (e) {
         error.FileNotFound => if (create) ""
-            else fail("no database at {s} (the first add creates it)", .{path}),
-        else => fail("cannot read {s}: {s}", .{ path, @errorName(e) }),
+            else return fail("no database at {s} (the first add creates it)", .{path}),
+        else => return fail("cannot read {s}: {s}", .{ path, @errorName(e) }),
     };
     const recs = rec.read(g_a, if (text.len == 0) header else text, path) catch
-        fail("{s}: librec cannot parse it (run recfix on it for details)", .{path});
+        return fail("{s}: librec cannot parse it (run recfix on it for details)", .{path});
     const links = try g_a.alloc(Link, recs.len);
     for (recs, 0..) |r, i| links[i] = .{ .index = i, .fields = r };
     return .{ .path = path, .text = text, .links = links };
@@ -405,13 +439,13 @@ fn find(db: Db, url: []const u8) ?Link {
     return null;
 }
 
-fn needUrl(o: *Opts, what: []const u8) []const u8 {
-    if (o.words.items.len == 0) fail("missing URL, see 'bookmark2 {s} --help'", .{what});
+fn needUrl(o: *Opts, what: []const u8) ![]const u8 {
+    if (o.words.items.len == 0) return fail("missing URL, see 'bookmark2 {s} --help'", .{what});
     return o.words.items[0];
 }
 
-fn findOrFail(db: Db, url: []const u8) Link {
-    return find(db, url) orelse fail("no link {s}", .{url});
+fn findOrFail(db: Db, url: []const u8) !Link {
+    return find(db, url) orelse return fail("no link {s}", .{url});
 }
 
 /// A tidy tag: " Hardware / FPGA/ " -> "Hardware/FPGA"; blank -> null.
@@ -444,25 +478,26 @@ fn commit(db: Db, text: []const u8, dry_run: bool, label: []const u8) !void {
     const read = Io.Dir.cwd().readFileAlloc(g_io, db.path, g_a, .limited(256 << 20));
     const now = read catch |e| switch (e) {
         error.FileNotFound => "",
-        else => fail("cannot read {s}: {s}", .{ db.path, @errorName(e) }),
+        else => return fail("cannot read {s}: {s}", .{ db.path, @errorName(e) }),
     };
+    if (g_version) |v| if (!std.mem.eql(u8, v, try version(db.text))) return error.Stale;
     if (!std.mem.eql(u8, now, db.text))
-        fail("{s} changed on disk since it was read; nothing written", .{db.path});
+        return fail("{s} changed on disk since it was read; nothing written", .{db.path});
     if (std.fs.path.dirname(db.path)) |d| Io.Dir.cwd().createDirPath(g_io, d) catch |e|
-        fail("cannot create {s}: {s}", .{ d, @errorName(e) });
+        return fail("cannot create {s}: {s}", .{ d, @errorName(e) });
     const tmp = try std.fmt.allocPrint(g_a, "{s}.tmp-bookmark2", .{db.path});
     Io.Dir.cwd().writeFile(g_io, .{ .sub_path = tmp, .data = text }) catch |e|
-        fail("cannot write {s}: {s}", .{ tmp, @errorName(e) });
+        return fail("cannot write {s}: {s}", .{ tmp, @errorName(e) });
     Io.Dir.rename(Io.Dir.cwd(), tmp, Io.Dir.cwd(), db.path, g_io) catch |e|
-        fail("cannot replace {s}: {s}", .{ db.path, @errorName(e) });
+        return fail("cannot replace {s}: {s}", .{ db.path, @errorName(e) });
 }
 
-fn apply(db: Db, c: rec.Change) []const u8 {
+fn apply(db: Db, c: rec.Change) ![]const u8 {
     const base = if (db.text.len == 0) header else db.text;
     return rec.change(g_a, base, db.path, c) catch |e| switch (e) {
-        error.Integrity => fail("librec integrity check failed:\n{s}", .{rec.last_message}),
-        error.Parse => fail("{s}: librec cannot parse it", .{db.path}),
-        else => fail("librec refused the change ({s})", .{@errorName(e)}),
+        error.Integrity => return fail("librec integrity check failed:\n{s}", .{rec.last_message}),
+        error.Parse => return fail("{s}: librec cannot parse it", .{db.path}),
+        else => return fail("librec refused the change ({s})", .{@errorName(e)}),
     };
 }
 
@@ -507,18 +542,18 @@ fn validStamp(s: []const u8) bool {
     return true;
 }
 
-fn checkUrl(url: []const u8) void {
+fn checkUrl(url: []const u8) !void {
     const u = std.mem.trim(u8, url, " ");
     if (u.len == 0 or std.mem.indexOfAny(u8, u, " \t\n") != null or
         (std.mem.indexOf(u8, u, "://") == null and std.mem.indexOfScalar(u8, u, '.') == null))
-        fail("not a URL: {s}", .{url});
+        return fail("not a URL: {s}", .{url});
 }
 
 fn add(path: []const u8, o: *Opts) !void {
-    const url = std.mem.trim(u8, needUrl(o, "add"), " ");
-    checkUrl(url);
+    const url = std.mem.trim(u8, try needUrl(o, "add"), " ");
+    try checkUrl(url);
     const db = try load(path, true);
-    if (find(db, url)) |d| fail("already saved: {s}", .{d.get("Title") orelse d.get("Url").?});
+    if (find(db, url)) |d| return fail("already saved: {s}", .{d.get("Title") orelse d.get("Url").?});
     const title = if (o.words.items.len > 1)
         try std.mem.join(g_a, " ", o.words.items[1..])
     else
@@ -535,7 +570,7 @@ fn add(path: []const u8, o: *Opts) !void {
     for (tags.items) |t| try f.append(g_a, .{ .name = "Tag", .value = t });
     if (o.note) |n| if (n.len > 0) try f.append(g_a, .{ .name = "Note", .value = n });
     try f.append(g_a, .{ .name = "Created", .value = try nowStamp() });
-    try commit(db, apply(db, .{ .append = f.items }), o.dry_run, "add");
+    try commit(db, try apply(db, .{ .append = f.items }), o.dry_run, "add");
     if (!o.dry_run) {
         const tj = try std.mem.join(g_a, ", ", tags.items);
         out("Added: {s}  [{s}]\n", .{ if (title.len > 0) title else url, tj });
@@ -548,19 +583,19 @@ fn nonEmpty(v: ?[]const u8) ?[]const u8 {
 }
 
 fn edit(path: []const u8, o: *Opts) !void {
-    const url = needUrl(o, "edit");
+    const url = try needUrl(o, "edit");
     const db = try load(path, false);
-    const l = findOrFail(db, url);
+    const l = try findOrFail(db, url);
     if (o.fetch_title and o.title == null) {
         const u = l.get("Url").?;
-        o.title = try pageTitle(u) orelse fail("no title found at {s}", .{u});
+        o.title = try pageTitle(u) orelse return fail("no title found at {s}", .{u});
     }
     if (o.url) |nu| {
-        checkUrl(nu);
-        if (find(db, nu)) |other| if (other.index != l.index) fail("already saved: {s}", .{nu});
+        try checkUrl(nu);
+        if (find(db, nu)) |other| if (other.index != l.index) return fail("already saved: {s}", .{nu});
     }
     if (o.created) |c| if (!validStamp(c))
-        fail("--created takes YYYY-MM-DD or YYYY-MM-DDTHH:MM, not {s}", .{c});
+        return fail("--created takes YYYY-MM-DD or YYYY-MM-DDTHH:MM, not {s}", .{c});
 
     // the tags after the change, in order
     var tags: std.ArrayList([]const u8) = .empty;
@@ -608,15 +643,15 @@ fn edit(path: []const u8, o: *Opts) !void {
     if (new_note) |v| try f.append(g_a, .{ .name = "Note", .value = v });
     if (!seen_created) if (o.created) |v| try f.append(g_a, .{ .name = "Created", .value = v });
 
-    const text = apply(db, .{ .replace = .{ .index = l.index, .fields = f.items } });
+    const text = try apply(db, .{ .replace = .{ .index = l.index, .fields = f.items } });
     try commit(db, text, o.dry_run, "edit");
     if (!o.dry_run) out("Changed: {s}\n", .{o.url orelse l.get("Url").?});
 }
 
 fn remove(path: []const u8, o: *Opts) !void {
-    const url = needUrl(o, "rm");
+    const url = try needUrl(o, "rm");
     const db = try load(path, false);
-    const l = findOrFail(db, url);
+    const l = try findOrFail(db, url);
     const name = l.get("Title") orelse l.get("Url").?;
     if (!o.yes and !o.dry_run) {
         prompt("Delete {s}? Are you sure? [y/N] ", .{name});
@@ -625,9 +660,9 @@ fn remove(path: []const u8, o: *Opts) !void {
         const line = r.interface.takeDelimiter('\n') catch null;
         const ans = std.mem.trim(u8, line orelse "", " \r\t");
         const yes = std.ascii.eqlIgnoreCase(ans, "y") or std.ascii.eqlIgnoreCase(ans, "yes");
-        if (!yes) fail("not deleted", .{});
+        if (!yes) return fail("not deleted", .{});
     }
-    try commit(db, apply(db, .{ .remove = l.index }), o.dry_run, "rm");
+    try commit(db, try apply(db, .{ .remove = l.index }), o.dry_run, "rm");
     if (!o.dry_run) out("Deleted: {s}\n", .{name});
 }
 
@@ -696,7 +731,7 @@ fn list(path: []const u8, tag: ?[]const u8, o: *Opts) !void {
 
 fn show(path: []const u8, o: *Opts) !void {
     const db = try load(path, false);
-    const l = findOrFail(db, needUrl(o, "show"));
+    const l = try findOrFail(db, try needUrl(o, "show"));
     var buf: [8192]u8 = undefined;
     var w = Io.File.stdout().writerStreaming(g_io, &buf);
     if (o.json) {
@@ -737,6 +772,163 @@ fn writeJson(w: *Io.Writer, l: Link) !void {
         try jsonStr(w, t);
     }
     try w.writeAll("]}");
+}
+
+// ------------------------------------------------------------------ serve
+
+/// The version the page last saw; serve sets it so commit refuses a stale save.
+var g_version: ?[]const u8 = null;
+
+/// The file's version: a hash of its text.
+fn version(text: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(g_a, "{x}", .{std.hash.Wyhash.hash(0, text)});
+}
+
+const page = @embedFile("page.html");
+
+/// One request at a time, one request per connection, until killed.
+fn serve(path: []const u8, port: u16) !void {
+    const addr = try Io.net.IpAddress.parseIp4("127.0.0.1", port);
+    var srv = addr.listen(g_io, .{ .reuse_address = true }) catch |e|
+        return fail("cannot listen on 127.0.0.1:{d}: {s}", .{ port, @errorName(e) });
+    out("bookmark2: serving {s} on http://bookmark2.localhost:{d}/ (Ctrl-C stops)\n", .{ path, port });
+    const base = g_a;
+    while (true) {
+        const conn = srv.accept(g_io) catch continue;
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        g_a = arena.allocator();
+        handle(conn, path, port) catch {};
+        g_a = base;
+        g_version = null;
+        arena.deinit();
+        conn.close(g_io);
+    }
+}
+
+const Body = struct {
+    version: []const u8 = "",
+    old: []const u8 = "",
+    url: []const u8 = "",
+    title: []const u8 = "",
+    tags: []const []const u8 = &.{},
+    note: []const u8 = "",
+};
+
+fn handle(conn: Io.net.Stream, path: []const u8, port: u16) !void {
+    var rb: [16 << 10]u8 = undefined;
+    var wb: [16 << 10]u8 = undefined;
+    var sr = conn.reader(g_io, &rb);
+    var sw = conn.writer(g_io, &wb);
+    var hs = std.http.Server.init(&sr.interface, &sw.interface);
+    var req = try hs.receiveHead();
+    var host: []const u8 = "";
+    var origin: []const u8 = "";
+    var it = req.iterateHeaders();
+    while (it.next()) |h| {
+        if (std.ascii.eqlIgnoreCase(h.name, "host")) host = try g_a.dupe(u8, h.value);
+        if (std.ascii.eqlIgnoreCase(h.name, "origin")) origin = try g_a.dupe(u8, h.value);
+    }
+    const target = try g_a.dupe(u8, req.head.target);
+    const method = req.head.method;
+
+    // the guard: our own Host only (no DNS rebinding), and our own Origin on writes
+    const h1 = try std.fmt.allocPrint(g_a, "127.0.0.1:{d}", .{port});
+    const h2 = try std.fmt.allocPrint(g_a, "localhost:{d}", .{port});
+    const h3 = try std.fmt.allocPrint(g_a, "bookmark2.localhost:{d}", .{port});
+    const good_host = std.mem.eql(u8, host, h1) or std.mem.eql(u8, host, h2) or
+        std.mem.eql(u8, host, h3);
+    const own = try std.fmt.allocPrint(g_a, "http://{s}", .{host});
+    const write = method == .POST or method == .PUT or method == .DELETE;
+    if (!good_host or (write and !std.mem.eql(u8, origin, own)))
+        return send(&req, .forbidden, "{\"error\":\"forbidden\"}");
+
+    if (method == .GET and std.mem.eql(u8, target, "/"))
+        return sendType(&req, .ok, page, "text/html; charset=utf-8");
+    if (!std.mem.eql(u8, target, "/api/links")) return send(&req, .not_found, "{\"error\":\"not found\"}");
+    if (method == .GET) return send(&req, .ok, try listJson(path));
+    if (!write) return send(&req, .method_not_allowed, "{\"error\":\"method not allowed\"}");
+
+    var bb: [4096]u8 = undefined;
+    try req.writeExpectContinue();
+    try req.server.out.flush();
+    // std's reader skips a DELETE body, so take the body reader directly
+    const r = req.server.reader.bodyReader(&bb, req.head.transfer_encoding, req.head.content_length);
+    const raw = try r.allocRemaining(g_a, .limited(1 << 20));
+    const b = std.json.parseFromSliceLeaky(Body, g_a, raw, .{ .ignore_unknown_fields = true }) catch
+        return send(&req, .bad_request, "{\"error\":\"bad JSON\"}");
+
+    g_version = b.version;
+    var o: Opts = .{ .yes = true };
+    switch (method) {
+        .POST => {
+            try o.words.append(g_a, b.url);
+            if (b.title.len > 0) try o.words.append(g_a, b.title);
+            o.tags = .fromOwnedSlice(@constCast(b.tags));
+            o.note = b.note;
+        },
+        .PUT => {
+            try o.words.append(g_a, b.old);
+            if (b.url.len > 0) o.url = b.url;
+            // an empty title is fetched from the page, else removed
+            o.title = if (b.title.len > 0) b.title else (try pageTitle(if (b.url.len > 0) b.url else b.old)) orelse "";
+            o.tags = .fromOwnedSlice(@constCast(b.tags));
+            o.tags_set = true;
+            o.note = b.note;
+        },
+        else => try o.words.append(g_a, b.url),
+    }
+    const done = switch (method) {
+        .POST => add(path, &o),
+        .PUT => edit(path, &o),
+        else => remove(path, &o),
+    };
+    done catch |e| switch (e) {
+        error.Stale => return send(&req, .conflict, "{\"error\":\"stale\"}"),
+        error.Fail => {
+            var m: Io.Writer.Allocating = .init(g_a);
+            try m.writer.writeAll("{\"error\":");
+            try jsonStr(&m.writer, g_msg);
+            try m.writer.writeAll("}");
+            return send(&req, .bad_request, m.written());
+        },
+        else => return e,
+    };
+    g_version = null;
+    return send(&req, .ok, try listJson(path));
+}
+
+fn send(req: *std.http.Server.Request, status: std.http.Status, body: []const u8) !void {
+    return sendType(req, status, body, "application/json");
+}
+
+fn sendType(req: *std.http.Server.Request, status: std.http.Status, body: []const u8, ct: []const u8) !void {
+    try req.respond(body, .{ .status = status, .keep_alive = false, .extra_headers = &.{
+        .{ .name = "content-type", .value = ct },
+        .{ .name = "cache-control", .value = "no-store" },
+        .{ .name = "x-content-type-options", .value = "nosniff" },
+    } });
+}
+
+/// {"version", "path", "links"}: every link, newest first.
+fn listJson(path: []const u8) ![]const u8 {
+    const db = try load(path, true);
+    std.mem.sort(Link, db.links, @as([]const u8, "created"), lessThan);
+    var m: Io.Writer.Allocating = .init(g_a);
+    const w = &m.writer;
+    try w.print("{{\"version\":\"{s}\",\"path\":", .{try version(db.text)});
+    const h = home();
+    const shown = if (h.len > 1 and std.mem.startsWith(u8, path, h))
+        try std.fmt.allocPrint(g_a, "~{s}", .{path[h.len..]})
+    else
+        path;
+    try jsonStr(w, shown);
+    try w.writeAll(",\"links\":[");
+    for (db.links, 0..) |l, i| {
+        if (i > 0) try w.writeAll(",");
+        try writeJson(w, l);
+    }
+    try w.writeAll("]}");
+    return m.written();
 }
 
 // ------------------------------------------------------------------ titles

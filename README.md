@@ -6,8 +6,9 @@
 
 bookmark2 keeps your bookmarks and reading list in one plain-text
 [GNU recutils](https://www.gnu.org/software/recutils/) file. A small command
-line adds, lists, shows, edits and deletes links. Tags organize them, and a
-`/` nests a tag.
+line adds, lists, shows, edits and deletes links, and `bookmark2 serve` does
+the same from a local web page at `http://bookmark2.localhost:8787/`. Tags
+organize them, and a `/` nests a tag.
 
 ```text
 Url: https://www.nand2tetris.org/
@@ -28,7 +29,10 @@ and your editor all read, and saving a link is one fast command.
 - Zig 0.17, with GNU librec linked from the system, and `curl` for page
   titles. No other libraries.
 - Build: `zig build`. Install: `./install.sh --apply` puts the binary in
-  `~/.local/bin` and the manpage in `~/.local/share/man/man1`.
+  `~/.local/bin` and the manpage in `~/.local/share/man/man1`; add
+  `--launchd` on macOS to write a launchd agent for `bookmark2 serve`.
+- The web page is plain HTML, CSS and JavaScript built into the binary, and
+  talks JSON to a small HTTP server from Zig's std.
 - Test: `zig build test`, a shell script that acts out every command on temp
   files and checks writes against `recins`.
 - Method: test first, on invented data.
@@ -54,6 +58,7 @@ and can keep in git. Mainly its author.
 - [x] Writes match `recins` and are refused when the file changed on disk
 - [x] A manpage, installed by `install.sh`
 - [x] Tested on Linux, in Docker on the latest Ubuntu LTS
+- [x] A local web page (`bookmark2 serve`), with an opt-in launchd agent
 
 ## License
 

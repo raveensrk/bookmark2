@@ -1,4 +1,4 @@
-.Dd December 17, 2026
+.Dd December 18, 2026
 .Dt BOOKMARK2 1
 .Os
 .Sh NAME
@@ -34,6 +34,9 @@
 .Ar URL
 .Op Fl y
 .Op Fl n
+.Nm
+.Cm serve
+.Op Fl p Ar PORT
 .Nm
 .Cm help
 .Sh DESCRIPTION
@@ -134,6 +137,26 @@ first.
 .It Fl y , Fl -yes
 Do not ask.
 .El
+.It Cm serve
+A web page to add, edit and delete links, at
+.Lk http://bookmark2.localhost:8787/ ,
+in the foreground until interrupted.
+It listens on 127.0.0.1 only.
+A request is served only when its
+.Ql Host
+is
+.Ql bookmark2.localhost ,
+.Ql localhost
+or
+.Ql 127.0.0.1
+with the port, and a write needs the
+.Ql Origin
+the page was loaded from; anything else gets 403.
+A save is refused when the file changed since the page loaded it.
+.Bl -tag -width Ds
+.It Fl p , Fl -port Ar PORT
+The port; default 8787.
+.El
 .It Cm help
 The long help.
 .El
@@ -199,6 +222,12 @@ in the config, and
 Read for
 .Ql :data
 only.
+.It Pa ~/Library/LaunchAgents/bookmark2.serve.plist
+Written by
+.Ql install.sh --launchd
+on macOS, to run
+.Cm serve
+at login.
 .El
 .Sh EXIT STATUS
 .Ex -std

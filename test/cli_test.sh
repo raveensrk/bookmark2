@@ -68,5 +68,6 @@ ok "edit --fetch-title sets the page title" '"$B" edit "file://$tmp/ft.html" --f
 printf 'no title here' > nt.html
 "$B" add "file://$tmp/nt.html" "Keep" >/dev/null
 ok "edit --fetch-title refuses a page with no title" '! "$B" edit "file://$tmp/nt.html" --fetch-title && "$B" show "file://$tmp/nt.html" | grep -q "^Title: Keep$"'
+bash "$here/test/serve_test.sh" "$B" || fails=$((fails + 1))
 echo "$fails failed"
 [ "$fails" = 0 ]
