@@ -30,7 +30,7 @@ const short_help =
     \\  bookmark2 show URL [-j]                     print one link, every field
     \\  bookmark2 edit URL [options]                change a link
     \\  bookmark2 rm URL [-y]                       delete a link
-    \\  bookmark2 serve [-p PORT]                   web page, http://bookmark2.localhost:8787/
+    \\  bookmark2 serve [-p PORT]                   a web page on bookmark2.localhost
     \\  bookmark2 help                              long help
     \\
     \\Options:
@@ -283,7 +283,7 @@ fn run(args: []const [:0]const u8) !void {
     if (o.help) {
         for (cmd_help) |h| if (h[0] == cmd) return out("usage: {s}", .{h[1]});
     }
-    if ((cmd == .list or cmd == .read) and o.words.items.len > 0)
+    if ((cmd == .list or cmd == .read or cmd == .serve) and o.words.items.len > 0)
         return fail("unexpected argument '{s}', see 'bookmark2 {s} --help'", .{ o.words.items[0], @tagName(cmd) });
     const path = try dataPath(o.data);
     switch (cmd) {
@@ -660,7 +660,7 @@ fn remove(path: []const u8, o: *Opts) !void {
         const line = r.interface.takeDelimiter('\n') catch null;
         const ans = std.mem.trim(u8, line orelse "", " \r\t");
         const yes = std.ascii.eqlIgnoreCase(ans, "y") or std.ascii.eqlIgnoreCase(ans, "yes");
-        if (!yes) return fail("not deleted", .{});
+        if (!yes) return fail("not deleted; use -y to skip the question", .{});
     }
     try commit(db, try apply(db, .{ .remove = l.index }), o.dry_run, "rm");
     if (!o.dry_run) out("Deleted: {s}\n", .{name});
