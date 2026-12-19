@@ -24,7 +24,7 @@ const short_help =
     \\bookmark2 - your links in one recfile, from the command line.
     \\
     \\Usage:
-    \\  bookmark2 add URL [TITLE...] [-t TAG]...   add a link (no -t: To Read; no title: fetched)
+    \\  bookmark2 add URL [TITLE...] [-t TAG]...   add a link (no -t: To Read)
     \\  bookmark2 list [-t TAG] [-s KEY] [-r] [-j]  print links, newest first
     \\  bookmark2 read [-j]                         print the To Read links
     \\  bookmark2 show URL [-j]                     print one link, every field
@@ -107,7 +107,7 @@ const Cmd = enum { add, list, read, show, edit, rm };
 
 const cmd_help = [_]struct { Cmd, []const u8 }{
     .{ .add, "bookmark2 add URL [TITLE...] [-t TAG]... [--note TEXT] [-n]\n" ++
-        "  add a link; no -t tags it To Read; no title fetches the page's\n\n" ++
+        "  add a link; no -t tags it To Read; no title fetches the page's title\n\n" ++
         "Example:\n  bookmark2 add https://ziglang.org Zig -t Software/Zig\n" },
     .{ .list, "bookmark2 list [-t TAG] [-s created|title|url] [-r] [-j]\n" ++
         "  print links, newest Created first\n\n" ++
@@ -212,6 +212,14 @@ fn out(comptime fmt: []const u8, args: anytype) void {
     w.interface.flush() catch {};
 }
 
+/// A question goes to stderr, so `> file` keeps it on the screen.
+fn prompt(comptime fmt: []const u8, args: anytype) void {
+    var buf: [1024]u8 = undefined;
+    var w = Io.File.stderr().writerStreaming(g_io, &buf);
+    w.interface.print(fmt, args) catch {};
+    w.interface.flush() catch {};
+}
+
 fn fail(comptime fmt: []const u8, args: anytype) noreturn {
     var buf: [1024]u8 = undefined;
     var w = Io.File.stderr().writerStreaming(g_io, &buf);
@@ -242,8 +250,10 @@ pub fn main(init: std.process.Init) !void {
         if (!applies(cmd, f[0])) fail("{s} does not apply to {s}", .{ f[1], @tagName(cmd) });
     }
     if (o.help) {
-        for (cmd_help) |h| if (h[0] == cmd) return out("{s}", .{h[1]});
+        for (cmd_help) |h| if (h[0] == cmd) return out("usage: {s}", .{h[1]});
     }
+    if ((cmd == .list or cmd == .read) and o.words.items.len > 0)
+        fail("unexpected argument '{s}', see 'bookmark2 {s} --help'", .{ o.words.items[0], @tagName(cmd) });
     const path = try dataPath(o.data);
     switch (cmd) {
         .add => try add(path, &o),
@@ -609,7 +619,7 @@ fn remove(path: []const u8, o: *Opts) !void {
     const l = findOrFail(db, url);
     const name = l.get("Title") orelse l.get("Url").?;
     if (!o.yes and !o.dry_run) {
-        out("Delete {s}? Are you sure? [y/N] ", .{name});
+        prompt("Delete {s}? Are you sure? [y/N] ", .{name});
         var buf: [256]u8 = undefined;
         var r = Io.File.stdin().reader(g_io, &buf);
         const line = r.interface.takeDelimiter('\n') catch null;
